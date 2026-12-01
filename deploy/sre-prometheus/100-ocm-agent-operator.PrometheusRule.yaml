@@ -19,7 +19,8 @@ spec:
         namespace: openshift-monitoring
         link: "https://github.com/openshift/ops-sop/blob/master/v4/alerts/OCMAgentResponseFailureServiceLogsSRE.md"
       annotations:
-        message: OCM Agent has failed to receive a response from the service_logs service for 60 minutes.
+        description: OCM Agent has failed to receive a response from the service_logs service for 60 minutes.
+        summary: OCM Agent is not getting a response from the service_logs service.
     - alert: OCMAgentOperatorPullSecretInvalidSRE
       expr: ocm_agent_operator_pull_secret_invalid > 0
       for: 15m
@@ -28,7 +29,8 @@ spec:
         namespace: openshift-monitoring
         link: "https://github.com/openshift/ops-sop/blob/master/v4/alerts/OCMAgentResponseFailureServiceLogsSRE.md#verify-cluster-pull-secrets"
       annotations:
-        message: OCM Agent Operator cannot retrieve or parse the cluster's `cloud.openshift.com` pull secret.
+        description: OCM Agent Operator cannot retrieve or parse the cluster's `cloud.openshift.com` pull secret.
+        summary: OCM Agent Operator cannot read the cluster pull secret.
     - alert: OCMAgentPullSecretInvalidSRE
       expr: ocm_agent_pull_secret_invalid > 0
       for: 15m
@@ -37,7 +39,8 @@ spec:
         namespace: openshift-monitoring
         link: "https://github.com/openshift/ops-sop/blob/master/v4/alerts/OCMAgentResponseFailureServiceLogsSRE.md#verify-cluster-pull-secrets"
       annotations:
-        message: OCM Agent pull secret auth token is not valid.
+        description: OCM Agent pull secret auth token is not valid.
+        summary: OCM Agent pull secret auth token is invalid.
 
 
     # Alert SRE if the OCM agent service log metric has been sent more than 10 within a 3-day period.
@@ -48,4 +51,5 @@ spec:
         namespace: openshift-monitoring
         link: "https://github.com/openshift/ops-sop/blob/master/v4/alerts/OCMAgentServiceLogsSentExceedingLimit.md"
       annotations:
-        message: OCM Agent has sent an excessive number of service logs, potentially indicating an issue. Immediate investigation may be required.
+        description: OCM Agent has sent an excessive number of service logs, potentially indicating an issue. Immediate investigation may be required.
+        summary: OCM Agent has sent more than ten service logs in the last three days.
