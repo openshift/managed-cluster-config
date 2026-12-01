@@ -25,6 +25,9 @@ The ROSA Karpenter Controller policy follows the established ROSA security patte
 - Discovering available instance types and pricing
 - Understanding network topology (VPCs, subnets, security groups)
 - Making informed scaling decisions based on resource availability
+- Looking up custom VPC DHCP domains with `ec2:DescribeDhcpOptions` so the machine approver can match node hostnames to EC2 instances for CSR auto-approval
+- Checking EC2 instance health with `ec2:DescribeInstanceStatus` (Karpenter 1.12 and later)
+- Resolving placement groups with `ec2:DescribePlacementGroups` for future support in `OpenshiftEC2NodeClass`
 
 **Security**: Read operations pose minimal security risk and do not modify infrastructure.
 
@@ -66,10 +69,10 @@ The ROSA Karpenter Controller policy follows the established ROSA security patte
 ### CreateEC2Resources
 
 **Actions**: `ec2:RunInstances`, `ec2:CreateFleet`
-**Resources**: Security groups, subnets, capacity reservations
-**Justification**: Core functionality for launching EC2 instances and creating fleets for automated node provisioning. These resources are prerequisite dependencies for instance creation.
+**Resources**: Security groups, subnets, capacity reservations, placement groups, EBS snapshots
+**Justification**: Core functionality for launching EC2 instances and creating fleets for automated node provisioning. Placement groups support future placement-group selection in `OpenshiftEC2NodeClass`. EBS snapshots back volumes specified through `spec.blockDeviceMappings[].ebs.snapshotID`.
 
-**Security**: Limited to specific resource types needed for instance creation. No conditions required as these are prerequisite resources.
+**Security**: Limited to specific resource types needed for instance creation. This statement does not restrict snapshot ownership or tags; EC2 snapshot access and applicable KMS permissions still apply.
 
 ### CreateEC2ResourcesWithApprovedAMIs
 
@@ -120,12 +123,12 @@ The ROSA Karpenter Controller policy follows the established ROSA security patte
 
 ### TerminateManagedResources
 
-**Actions**: `ec2:TerminateInstances`, `ec2:DeleteLaunchTemplate`
+**Actions**: `ec2:TerminateInstances`, `ec2:RebootInstances`, `ec2:DeleteLaunchTemplate`
 **Resources**: Instances, launch templates
 **Condition**: `aws:ResourceTag/red-hat-managed: "true"`
-**Justification**: Required for scaling down operations and resource cleanup when demand decreases or nodes become unhealthy.
+**Justification**: Required for scaling down operations and resource cleanup when demand decreases or nodes become unhealthy. `ec2:RebootInstances` lets Karpenter 1.15's alpha Node Auto Repair reboot an unhealthy instance in place when reboot-based repair is enabled.
 
-**Security**: Service boundary enforced through resource tag condition. Only ROSA-managed resources can be terminated.
+**Security**: Service boundary enforced through resource tag condition. Only EC2 instances tagged `red-hat-managed=true` can be terminated or rebooted, and only launch templates with that tag can be deleted.
 
 ### PassInstanceRole
 
