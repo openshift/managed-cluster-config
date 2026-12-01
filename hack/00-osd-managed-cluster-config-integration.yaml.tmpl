@@ -49365,7 +49365,9 @@ objects:
               source: https://issues.redhat.com/browse/OSD-16223
               link: https://github.com/openshift/ops-sop/blob/master/v4/alerts/MultipleVersionsOfEFSCSIDriverInstalled.md
             annotations:
-              message: Multiple versions of EFS CSI Driver installed
+              description: Multiple versions of EFS CSI Driver installed
+              summary: More than one EFS CSI driver installation is present on the
+                cluster.
     - apiVersion: monitoring.coreos.com/v1
       kind: PrometheusRule
       metadata:
@@ -49388,9 +49390,10 @@ objects:
               managed_notification_template: AdditionalTrustBundleCAExpiring
               send_managed_notification: 'true'
             annotations:
-              message: Additional Trust Bundle CA certificate will expire in {{ $value
-                | humanizeDuration }}. Ensure new certificate is provided prior to
-                expiration to avoid cluster degradation and/or unavailability
+              description: Additional Trust Bundle CA certificate will expire in {{
+                $value | humanizeDuration }}. Ensure new certificate is provided prior
+                to expiration to avoid cluster degradation and/or unavailability
+              summary: Additional trust bundle CA certificate is approaching expiry.
           - alert: AdditionalTrustBundleCAExpiredNotificationSRE
             expr: cluster_proxy_ca_expiry_timestamp{name="osd_exporter"} - time()
               <= 0
@@ -49401,9 +49404,10 @@ objects:
               managed_notification_template: AdditionalTrustBundleCAExpired
               send_managed_notification: 'true'
             annotations:
-              message: Additional Trust Bundle CA certificate will expire in {{ $value
-                | humanizeDuration }}. Ensure new certificate is provided prior to
-                expiration to avoid cluster degradation and/or unavailability
+              description: Additional Trust Bundle CA certificate will expire in {{
+                $value | humanizeDuration }}. Ensure new certificate is provided prior
+                to expiration to avoid cluster degradation and/or unavailability
+              summary: Additional trust bundle CA certificate has expired.
           - alert: AdditionalTrustBundleCAInvalidNotificationSRE
             expr: cluster_operator_conditions{job="cluster-version-operator", name="network",
               condition="Degraded",reason="TrustBundleValidationFailure"} == 1
@@ -49414,8 +49418,9 @@ objects:
               managed_notification_template: AdditionalTrustBundleCAInvalid
               send_managed_notification: 'true'
             annotations:
-              message: Cluster proxy CA has failed validation. Ensure the CA is PEM-encoded
-                X.509.
+              description: Cluster proxy CA has failed validation. Ensure the CA is
+                PEM-encoded X.509.
+              summary: Additional trust bundle CA certificate failed validation.
           - alert: ClusterProxyNetworkDegradedNotificationSRE
             expr: cluster_operator_conditions{job="cluster-version-operator", name="network",
               condition="Degraded",reason="InvalidProxyConfig"} == 1
@@ -49426,8 +49431,9 @@ objects:
               managed_notification_template: ClusterProxyNetworkDegraded
               send_managed_notification: 'true'
             annotations:
-              message: Cluster proxy is failing network readiness endpoint checks
+              description: Cluster proxy is failing network readiness endpoint checks
                 and may be misconfigured or not running.
+              summary: Cluster proxy network is degraded.
     - apiVersion: monitoring.coreos.com/v1
       kind: PrometheusRule
       metadata:
@@ -49475,6 +49481,12 @@ objects:
               namespace: '{{ $labels.namespace }}'
               send_managed_notification: 'true'
               managed_notification_template: KubePersistentVolumeFillingUp
+            annotations:
+              description: The upstream KubePersistentVolumeFillingUp alert has been
+                firing for at least 30 minutes for a persistent volume claim in the
+                openshift-user-workload-monitoring namespace; the customer is notified
+                via service log.
+              summary: A user workload monitoring persistent volume is filling up.
           - alert: LoggingVolumeFillingUpNotificationSRE
             expr: count(ALERTS{alertname="KubePersistentVolumeFillingUp", alertstate="firing",
               namespace="openshift-logging"}) >= 1
@@ -49484,6 +49496,11 @@ objects:
               namespace: openshift-logging
               send_managed_notification: 'true'
               managed_notification_template: LoggingVolumeFillingUp
+            annotations:
+              description: The upstream KubePersistentVolumeFillingUp alert has been
+                firing for at least 30 minutes in the openshift-logging namespace;
+                the customer is notified via service log.
+              summary: A logging persistent volume is filling up.
           - alert: MultipleDefaultStorageClassesNotificationSRE
             expr: count(ALERTS{alertname="MultipleDefaultStorageClasses", alertstate="firing",
               namespace="openshift-cluster-storage-operator"}) >= 1
@@ -49493,6 +49510,12 @@ objects:
               namespace: openshift-cluster-storage-operator
               send_managed_notification: 'true'
               managed_notification_template: MultipleDefaultStorageClasses
+            annotations:
+              description: The upstream MultipleDefaultStorageClasses alert has been
+                firing for at least 30 minutes in the openshift-cluster-storage-operator
+                namespace, so more than one storage class is marked as the cluster
+                default; the customer is notified via service log.
+              summary: More than one default storage class is configured.
           - alert: NonSystemChangeValidatingWebhookConfigurationsNotificationSRE
             expr: sum(max_over_time(splunkforwarder_audit_filter_exposed_splunk_event_total{alert="NonSystemChangeValidationWebhookConfiguration"}[5m])
               or vector(0)) - sum(max_over_time(splunkforwarder_audit_filter_exposed_splunk_event_total{alert="NonSystemChangeValidationWebhookConfiguration"}[5m]
@@ -49502,6 +49525,12 @@ objects:
               namespace: audit-exporter
               send_managed_notification: 'true'
               managed_notification_template: NonSystemChangeValidationWebhookConfigurations
+            annotations:
+              description: The audit exporter recorded at least one new non-system
+                change to a ValidatingWebhookConfiguration in the last five minutes;
+                the customer is notified via service log.
+              summary: A validating webhook configuration was changed outside of a
+                system component.
           - alert: WorkerNodeFileDescriptorLimitSRE
             expr: "group by (instance) (\n  node_filefd_allocated{job=\"node-exporter\"\
               } * 100 / node_filefd_maximum{job=\"node-exporter\"} >= 90\n)\n* on\
@@ -49517,7 +49546,8 @@ objects:
               managed_notification_template: WorkerNodeFileDescriptorAtLimit
               send_managed_notification: 'true'
             annotations:
-              message: Kernel is predicted to exhaust file descriptors limit soon.
+              description: Kernel is predicted to exhaust file descriptors limit soon.
+              summary: Worker node file descriptors are nearly exhausted.
           - alert: CustomerWorkloadPreventingDrainSRE
             expr: "(\n  (\n    kube_node_spec_unschedulable > 0\n    unless\n    ignoring(node,container,endpoint,job,namespace,service)\n\
               \    sum(mapi_machine_set_status_replicas{name=~\".*upgrade$\"}) > 0\n\
@@ -49532,7 +49562,8 @@ objects:
               managed_notification_template: CustomerWorkloadPreventingDrain
               send_managed_notification: 'true'
             annotations:
-              message: A non-openshift workload is preventing a node from draining.
+              description: A non-openshift workload is preventing a node from draining.
+              summary: A customer workload is preventing a worker node from draining.
           - alert: WorkerNodeFilesystemSpaceFillingUp
             annotations:
               description: Filesystem on {{ $labels.device }}, mounted on {{ $labels.mountpoint
@@ -49673,6 +49704,10 @@ objects:
               namespace: openshift-monitoring
               send_managed_notification: 'true'
               managed_notification_template: MultipleIngressControllersDetected
+            annotations:
+              description: The audit exporter recorded at least one user-created IngressController
+                in the last five minutes; the customer is notified via service log.
+              summary: A user-created ingress controller was detected.
 - apiVersion: hive.openshift.io/v1
   kind: SelectorSyncSet
   metadata:
@@ -49729,6 +49764,11 @@ objects:
               explanation: ' Consider moving application storage off the worker node
                 and into persistent volumes.'
               documentation: https://access.redhat.com/documentation/en-us/red_hat_openshift_service_on_aws/4/html/storage/configuring-persistent-storage
+              description: At least one worker node has had its DiskPressure condition
+                reported as true or unknown for at least 20 minutes; the customer
+                is notified via service log.
+              summary: A worker node reports disk pressure or an unknown disk-pressure
+                state.
           - alert: NodeConditionMemoryPressureNotificationSRE
             expr: count by (machineset, condition, status) ( count by(node) (cluster:cpu_core_node_labels{label_node_role_kubernetes_io_infra="",label_node_role_kubernetes_io_master=""})
               * on (node) group_left(condition, machineset, status) sre:node:condition{condition="MemoryPressure"}
@@ -49743,6 +49783,11 @@ objects:
               condition: MemoryPressure
               explanation: ''
               documentation: https://access.redhat.com/documentation/en-us/red_hat_openshift_service_on_aws/4/html/cluster_administration/manage-nodes-using-machine-pools#nodes-cluster-resource-configure
+              description: At least one worker node has had its MemoryPressure condition
+                reported as true or unknown for at least 20 minutes; the customer
+                is notified via service log.
+              summary: A worker node reports memory pressure or an unknown memory-pressure
+                state.
           - alert: NodeConditionPIDPressureNotificationSRE
             expr: count by (machineset, condition, status) ( count by(node) (cluster:cpu_core_node_labels{label_node_role_kubernetes_io_infra="",label_node_role_kubernetes_io_master=""})
               * on (node) group_left(condition, machineset, status) sre:node:condition{condition="PIDPressure"}
@@ -49760,6 +49805,11 @@ objects:
                 is likely to create instability in the node, as required system services
                 may not be able to create new processes.'
               documentation: https://access.redhat.com/articles/7033551
+              description: At least one worker node has had its PIDPressure condition
+                reported as true or unknown for at least 20 minutes; the customer
+                is notified via service log.
+              summary: A worker node reports PID pressure or an unknown PID-pressure
+                state.
           - alert: NodeConditionNetworkUnavailableNotificationSRE
             expr: count by (machineset, condition, status) ( count by(node) (cluster:cpu_core_node_labels{label_node_role_kubernetes_io_infra="",label_node_role_kubernetes_io_master=""})
               * on (node) group_left(condition, machineset, status) sre:node:condition{condition="NetworkUnavailable"}
@@ -49775,6 +49825,10 @@ objects:
               explanation: ' Red Hat SRE will be alerted and triage issues. If action
                 is required, a proactive case will be opened by Red Hat.'
               documentation: https://docs.openshift.com/rosa/rosa_planning/rosa-cloud-expert-prereq-checklist.html#networking-prerequisites
+              description: At least one worker node has had its NetworkUnavailable
+                condition reported as true or unknown for at least 10 minutes; the
+                customer is notified via service log.
+              summary: A worker node reports an unavailable or unknown network state.
         - name: sre-node-condition-managed-notification-alerts.worker-auto-replaced
           rules:
           - alert: WorkerNodeAutoReplacedNotificationSRE
@@ -50084,6 +50138,11 @@ objects:
               namespace: openshift-logging
               send_managed_notification: 'true'
               managed_notification_template: ElasticsearchNodeDiskWatermarkReached
+            annotations:
+              description: The critical ElasticsearchNodeDiskWatermarkReached alert
+                has been firing for at least 30 minutes in the openshift-logging namespace;
+                the customer is notified via service log.
+              summary: An Elasticsearch node has reached a disk watermark.
           - alert: ElasticsearchDiskSpaceRunningLowNotificationSRE
             expr: count(ALERTS{alertname="ElasticsearchDiskSpaceRunningLow", alertstate="firing",
               namespace="openshift-logging"}) >= 1
@@ -50093,6 +50152,11 @@ objects:
               namespace: openshift-logging
               send_managed_notification: 'true'
               managed_notification_template: ElasticsearchDiskSpaceRunningLow
+            annotations:
+              description: The ElasticsearchDiskSpaceRunningLow alert has been firing
+                for at least 30 minutes in the openshift-logging namespace; the customer
+                is notified via service log.
+              summary: Elasticsearch disk space is running low.
           - alert: ElasticsearchClusterNotHealthyNotificationSRE
             expr: count(ALERTS{alertname="ElasticsearchClusterNotHealthy", alertstate="firing",
               namespace="openshift-logging", severity="critical"}) >= 1
@@ -50102,6 +50166,11 @@ objects:
               namespace: openshift-logging
               send_managed_notification: 'true'
               managed_notification_template: ElasticsearchClusterNotHealthy
+            annotations:
+              description: The critical ElasticsearchClusterNotHealthy alert has been
+                firing for at least 10 minutes in the openshift-logging namespace;
+                the customer is notified via service log.
+              summary: The Elasticsearch cluster is not healthy.
 - apiVersion: hive.openshift.io/v1
   kind: SelectorSyncSet
   metadata:
