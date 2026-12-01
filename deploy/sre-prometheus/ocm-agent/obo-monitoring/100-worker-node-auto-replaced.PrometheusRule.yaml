@@ -20,7 +20,7 @@ spec:
             last_over_time(capi_machine_info{healthcheck_succeeded="False",owner_remediated="False"}[10m])
             * on (exported_namespace) group_left(_id)
             group by (exported_namespace, _id) (
-              label_join(hypershift_nodepools_size, "exported_namespace", "-", "exported_namespace", "cluster_name")
+              label_join(hypershift_nodepools_size{_id!=""}, "exported_namespace", "-", "exported_namespace", "cluster_name")
             )
             unless on (_id) hypershift_cluster_alerts_disabled
           labels:
