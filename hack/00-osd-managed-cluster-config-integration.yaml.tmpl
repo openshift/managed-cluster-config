@@ -45916,9 +45916,11 @@ objects:
               severity: warning
               namespace: openshift-monitoring
             annotations:
-              message: Control plane has failing leader election for 10 minutes and
-                should be scaled to support cluster.
+              description: Control plane has failing leader election for 10 minutes
+                and should be scaled to support cluster.
               link: https://github.com/openshift/ops-sop/blob/master/v4/alerts/ControlPlaneLeaderElectionFailingSRE.md
+              summary: A control plane component is not holding its leader election
+                lease.
     - apiVersion: monitoring.coreos.com/v1
       kind: PrometheusRule
       metadata:
@@ -45983,10 +45985,11 @@ objects:
               severity: warning
               namespace: openshift-monitoring
             annotations:
-              message: The cluster's control plane nodes have been undersized for
-                15 minutes and should be vertically scaled to support the existing
+              description: The cluster's control plane nodes have been undersized
+                for 15 minutes and should be vertically scaled to support the existing
                 workload. See linked SOP for details. Critical alert will be raised
                 at 24 hours.
+              summary: Control plane nodes have been undersized for 15 minutes.
           - alert: ControlPlaneNodesNeedResizingSRE
             expr: (sre:node_control_plane:excessive_consumption_memory > 0) or (sre:node_control_plane:excessive_consumption_cpu
               > 0)
@@ -45995,9 +45998,10 @@ objects:
               severity: critical
               namespace: openshift-monitoring
             annotations:
-              message: The cluster's control plane nodes have been undersized for
-                24 hours and must be vertically scaled to support the existing workload.
-                See linked SOP for details.
+              description: The cluster's control plane nodes have been undersized
+                for 24 hours and must be vertically scaled to support the existing
+                workload. See linked SOP for details.
+              summary: Control plane nodes have been undersized for 24 hours.
           - alert: ControlPlaneNodeErrorBudgetBurn
             expr: (sre:node_control_plane:cpu_usage_ebb > (2/24)) or (sre:node_control_plane:memory_usage_ebb
               > (2/24))
@@ -46030,8 +46034,11 @@ objects:
               severity: warning
               namespace: '{{ $labels.namespace }}'
             annotations:
-              message: Elasticsearch job {{ $labels.job_name }} has failed 2 or more
-                times in the last 15 minutes in namespace {{ $labels.namespace }}.
+              description: Elasticsearch job {{ $labels.job_name }} has failed 2 or
+                more times in the last 15 minutes in namespace {{ $labels.namespace
+                }}.
+              summary: An Elasticsearch job in the openshift-logging namespace keeps
+                failing.
     - apiVersion: monitoring.coreos.com/v1
       kind: PrometheusRule
       metadata:
@@ -46076,9 +46083,10 @@ objects:
               severity: warning
               namespace: '{{ $labels.namespace }}'
             annotations:
-              message: System container {{ $labels.namespace }}/{{ $labels.pod_name
+              description: System container {{ $labels.namespace }}/{{ $labels.pod_name
                 }}/{{ $labels.container_name }} is using in excess of 3G of memory
                 for over 30 minutes.
+              summary: A core-namespace container is using more than 3G of memory.
           - alert: ExcessiveContainerMemoryCriticalSRE
             expr: container_memory_rss{namespace=~"(^openshift.*|^kube.*|^default$)",namespace!="openshift-customer-monitoring",container_name!="",container_name!="POD",pod!~"(^prometheus-k8s-.*|^elasticsearch-.*)"}/1024/1024/1024>5
             for: 30m
@@ -46086,9 +46094,10 @@ objects:
               severity: critical
               namespace: '{{ $labels.namespace }}'
             annotations:
-              message: System container {{ $labels.namespace }}/{{ $labels.pod_name
+              description: System container {{ $labels.namespace }}/{{ $labels.pod_name
                 }}/{{ $labels.container_name }} is using in excess of 5G of memory
                 for over 30 minutes.
+              summary: A core-namespace container is using more than 5G of memory.
     - apiVersion: monitoring.coreos.com/v1
       kind: PrometheusRule
       metadata:
@@ -46108,9 +46117,10 @@ objects:
               severity: warning
               namespace: '{{ $labels.namespace }}'
             annotations:
-              message: HAProxy reloads have failed on {{ $labels.pod }}. Router is
-                not respecting recently created or modified routes
+              description: HAProxy reloads have failed on {{ $labels.pod }}. Router
+                is not respecting recently created or modified routes
               link: https://github.com/openshift/ops-sop/blob/master/v4/alerts/HAProxyReloadFailSRE.md
+              summary: A router pod is failing to reload HAProxy.
     - apiVersion: monitoring.coreos.com/v1
       kind: PrometheusRule
       metadata:
@@ -46136,9 +46146,10 @@ objects:
               severity: critical
               namespace: openshift-monitoring
             annotations:
-              message: The cluster's infrastructure nodes need to be vertically scaled.
-                At least N-1 infra nodes have exceeded resource utilization thresholds.
-                See linked SOP for details.
+              description: The cluster's infrastructure nodes need to be vertically
+                scaled. At least N-1 infra nodes have exceeded resource utilization
+                thresholds. See linked SOP for details.
+              summary: Infrastructure nodes need to be vertically scaled.
     - apiVersion: monitoring.coreos.com/v1
       kind: PrometheusRule
       metadata:
@@ -46164,8 +46175,10 @@ objects:
               link: https://github.com/openshift/ops-sop/blob/master/v4/alerts/StaticPodMissing.md
               namespace: openshift-kube-apiserver
             annotations:
-              message: Static pod kube-apiserver is not running on node {{ $labels.node
+              description: Static pod kube-apiserver is not running on node {{ $labels.node
                 }} for 60 minutes.
+              summary: The kube-apiserver static pod is missing from a control plane
+                node.
     - apiVersion: monitoring.coreos.com/v1
       kind: PrometheusRule
       metadata:
@@ -46190,8 +46203,10 @@ objects:
               link: https://github.com/openshift/ops-sop/blob/master/v4/alerts/StaticPodMissing.md
               namespace: openshift-kube-controller-manager
             annotations:
-              message: Static pod kube-controller-manager is not running on node {{
-                $labels.node }} for 60 minutes.
+              description: Static pod kube-controller-manager is not running on node
+                {{ $labels.node }} for 60 minutes.
+              summary: The kube-controller-manager static pod is missing from a control
+                plane node.
     - apiVersion: monitoring.coreos.com/v1
       kind: PrometheusRule
       metadata:
@@ -46218,8 +46233,10 @@ objects:
               link: https://github.com/openshift/ops-sop/blob/master/v4/alerts/StaticPodMissing.md
               namespace: openshift-kube-scheduler
             annotations:
-              message: Static pod kube-scheduler is not running on node {{ $labels.node
+              description: Static pod kube-scheduler is not running on node {{ $labels.node
                 }} for 60 minutes.
+              summary: The kube-scheduler static pod is missing from a control plane
+                node.
     - apiVersion: monitoring.coreos.com/v1
       kind: PrometheusRule
       metadata:
@@ -46419,7 +46436,9 @@ objects:
               severity: critical
               namespace: openshift-monitoring
             annotations:
-              message: Kernel is predicted to exhaust file descriptors limit soon.
+              description: Kernel is predicted to exhaust file descriptors limit soon.
+              summary: An infra or control plane node has allocated at least 90% of
+                its file descriptors.
         - name: sre-controlplane-node-filesystem-space-filling-upstream
           rules:
           - alert: ControlPlaneNodeFilesystemSpaceFillingUp
@@ -46532,8 +46551,10 @@ objects:
               maturity: immature
               source: https://issues.redhat.com//browse/OSD-14160
             annotations:
-              message: The node {{ $labels.node }} has containers stuck in creating
+              description: The node {{ $labels.node }} has containers stuck in creating
                 and terminating for more than 30 minutes.
+              summary: A node has pods stuck creating and terminating at the same
+                time.
     - apiVersion: monitoring.coreos.com/v1
       kind: PrometheusRule
       metadata:
@@ -46558,8 +46579,9 @@ objects:
               send_managed_notification: 'true'
               managed_notification_template: KubeNodeUnschedulableSRE
             annotations:
-              message: One or more nodes have been unschedulable for more than an
-                hour.
+              description: One or more nodes have been unschedulable for more than
+                an hour.
+              summary: A worker node has been unschedulable for more than an hour.
           - alert: ControlPlaneNodeUnschedulableSRE
             expr: '(
 
@@ -46579,8 +46601,10 @@ objects:
               severity: critical
               namespace: openshift-monitoring
             annotations:
-              message: The managed node {{ $labels.node }} has been unschedulable
+              description: The managed node {{ $labels.node }} has been unschedulable
                 for more than an hour.
+              summary: A control plane or infra node has been unschedulable for more
+                than an hour.
     - apiVersion: monitoring.coreos.com/v1
       kind: PrometheusRule
       metadata:
@@ -46664,9 +46688,10 @@ objects:
               severity: warning
               namespace: openshift-monitoring
             annotations:
-              message: MAPI CSR requests have been pending for more then 15 minutes.
+              description: MAPI CSR requests have been pending for more then 15 minutes.
                 This can indicate that orphaned VMs are being created and requires
                 immeditate remediation.
+              summary: Machine API certificate signing requests are stuck pending.
     - apiVersion: monitoring.coreos.com/v1
       kind: PrometheusRule
       metadata:
@@ -46740,8 +46765,9 @@ objects:
               severity: warning
               namespace: redhat-rhmi
             annotations:
-              message: RHMI SRE "{{ $labels.user }}" elevated to cluster-admin({{
+              description: RHMI SRE "{{ $labels.user }}" elevated to cluster-admin({{
                 $labels.group }}) more than 2 hours.
+              summary: An RHMI SRE has held cluster-admin for more than two hours.
     - apiVersion: monitoring.coreos.com/v1
       kind: PrometheusRule
       metadata:
@@ -46762,8 +46788,9 @@ objects:
               severity: warning
               namespace: redhat-rhoam
             annotations:
-              message: RHOAM SRE "{{ $labels.user }}" elevated to cluster-admin({{
+              description: RHOAM SRE "{{ $labels.user }}" elevated to cluster-admin({{
                 $labels.group }}) more than 2 hours.
+              summary: An RHOAM SRE has held cluster-admin for more than two hours.
     - apiVersion: monitoring.coreos.com/v1
       kind: PrometheusRule
       metadata:
@@ -46785,6 +46812,10 @@ objects:
             labels:
               severity: warning
               namespace: openshift-monitoring
+            annotations:
+              description: Fewer than 50% of the default router's replicas have been
+                ready on average over the last hour.
+              summary: Default router availability is below 50%.
           - alert: RouterAvailabilityLT30PctSRE
             expr: "(sum(avg_over_time(kube_replicationcontroller_status_ready_replicas[1h]))\
               \ by (replicationcontroller,namespace) \n/\non(replicationcontroller,namespace)\n\
@@ -46794,6 +46825,10 @@ objects:
             labels:
               severity: critical
               namespace: openshift-monitoring
+            annotations:
+              description: Fewer than 30% of the default router's replicas have been
+                ready on average over the last hour.
+              summary: Default router availability is below 30%.
     - apiVersion: monitoring.coreos.com/v1
       kind: PrometheusRule
       metadata:
@@ -46820,6 +46855,7 @@ objects:
                 }} unusable. The SDN pod on this node may need to be cycled or the
                 node may need to be replaced until OCPBUGS-773 or RHOCPPRIO-33 is
                 addressed.
+              summary: SDN memory use on a node is blocking container creation.
     - apiVersion: monitoring.coreos.com/v1
       kind: PrometheusRule
       metadata:
@@ -46834,8 +46870,10 @@ objects:
           rules:
           - alert: SLAUptimeSRE
             annotations:
-              message: The API server has had 100 percent request failures for 300
-                seconds.
+              description: The API server has had 100 percent request failures for
+                300 seconds.
+              summary: Every API server request has returned 400 or 5xx for the last
+                five minutes.
             expr: '(sum(rate(apiserver_request_total{job="apiserver", code=~"(400|5..)"}[5m]))
               / sum(rate(apiserver_request_total{job="apiserver", code=~"([1-5]..)"}[5m]))
               >= 1)
@@ -46979,7 +47017,9 @@ objects:
               severity: warning
               namespace: openshift-monitoring
             annotations:
-              message: Quota limit exceeded in namespace {{ $labels.namespace }}.
+              description: Quota limit exceeded in namespace {{ $labels.namespace
+                }}.
+              summary: A resource quota in a core namespace has been exceeded.
     - apiVersion: monitoring.coreos.com/v1
       kind: PrometheusRule
       metadata:
@@ -47005,9 +47045,10 @@ objects:
               severity: critical
               namespace: '{{ $labels.namespace }}'
             annotations:
-              message: Pod disruption budget {{ $labels.namespace }}/{{ $labels.poddisruptionbudget
+              description: Pod disruption budget {{ $labels.namespace }}/{{ $labels.poddisruptionbudget
                 }} is below the minimum disruptions allowed level. Current number
                 of healthy pods is less than desired healthy pods.
+              summary: A pod disruption budget has fewer healthy pods than it requires.
     - apiVersion: monitoring.coreos.com/v1
       kind: PrometheusRule
       metadata:
@@ -47034,9 +47075,11 @@ objects:
               severity: critical
               namespace: '{{ $labels.namespace }}'
             annotations:
-              message: The customer PersistentVolume claimed by {{ $labels.persistentvolumeclaim
+              description: The customer PersistentVolume claimed by {{ $labels.persistentvolumeclaim
                 }} in Namespace {{ $labels.namespace }} is only {{ printf "%0.2f"
                 $value }}% free.
+              summary: A customer persistent volume has less than 3% of its space
+                free.
           - alert: KubePersistentVolumeFullInFourDaysCustomer
             expr: '100
 
@@ -47053,10 +47096,12 @@ objects:
               severity: warning
               namespace: '{{ $labels.namespace }}'
             annotations:
-              message: Based on recent sampling, the customer PersistentVolume claimed
-                by {{ $labels.persistentvolumeclaim }} in Namespace {{ $labels.namespace
+              description: Based on recent sampling, the customer PersistentVolume
+                claimed by {{ $labels.persistentvolumeclaim }} in Namespace {{ $labels.namespace
                 }} is expected to fill up within four days. Currently {{ printf "%0.2f"
                 $value }}% is available.
+              summary: A customer persistent volume is predicted to fill up within
+                four days.
         - name: sre-pv-lp
           rules:
           - alert: KubePersistentVolumeUsageCriticalLayeredProduct
@@ -47073,9 +47118,11 @@ objects:
               severity: critical
               namespace: '{{ $labels.namespace }}'
             annotations:
-              message: The customer PersistentVolume claimed by {{ $labels.persistentvolumeclaim
+              description: The customer PersistentVolume claimed by {{ $labels.persistentvolumeclaim
                 }} in Namespace {{ $labels.namespace }} is only {{ printf "%0.2f"
                 $value }}% free.
+              summary: A layered-product persistent volume has less than 3% of its
+                space free.
           - alert: KubePersistentVolumeFullInFourDaysLayeredProduct
             expr: '100
 
@@ -47092,10 +47139,12 @@ objects:
               severity: warning
               namespace: '{{ $labels.namespace }}'
             annotations:
-              message: Based on recent sampling, the customer PersistentVolume claimed
-                by {{ $labels.persistentvolumeclaim }} in Namespace {{ $labels.namespace
+              description: Based on recent sampling, the customer PersistentVolume
+                claimed by {{ $labels.persistentvolumeclaim }} in Namespace {{ $labels.namespace
                 }} is expected to fill up within four days. Currently {{ printf "%0.2f"
                 $value }}% is available.
+              summary: A layered-product persistent volume is predicted to fill up
+                within four days.
     - apiVersion: monitoring.coreos.com/v1
       kind: PrometheusRule
       metadata:
@@ -47120,6 +47169,7 @@ objects:
             annotations:
               description: Telemeter client is experiencing a high error rate over
                 the past hour
+              summary: Telemeter client requests are failing at a high rate.
 - apiVersion: hive.openshift.io/v1
   kind: SelectorSyncSet
   metadata:
@@ -47474,24 +47524,40 @@ objects:
             labels:
               severity: warning
               namespace: openshift-monitoring
+            annotations:
+              description: An EBS volume has been reported in the attaching state
+                for 5 minutes.
+              summary: An EBS volume is stuck attaching.
           - alert: EbsVolumeStuckAttaching10MinSRE
             expr: ebs_volume_state{ebs_volume_state="attaching"} > 0
             for: 10m
             labels:
               severity: critical
               namespace: openshift-monitoring
+            annotations:
+              description: An EBS volume has been reported in the attaching state
+                for 10 minutes.
+              summary: An EBS volume has been stuck attaching for 10 minutes.
           - alert: EbsVolumeStuckDetaching5MinSRE
             expr: ebs_volume_state{ebs_volume_state="detaching"} > 0
             for: 5m
             labels:
               severity: warning
               namespace: openshift-monitoring
+            annotations:
+              description: An EBS volume has been reported in the detaching state
+                for 5 minutes.
+              summary: An EBS volume is stuck detaching.
           - alert: EbsVolumeStuckDetaching10MinSRE
             expr: ebs_volume_state{ebs_volume_state="detaching"} > 0
             for: 10m
             labels:
               severity: critical
               namespace: openshift-monitoring
+            annotations:
+              description: An EBS volume has been reported in the detaching state
+                for 10 minutes.
+              summary: An EBS volume has been stuck detaching for 10 minutes.
 - apiVersion: hive.openshift.io/v1
   kind: SelectorSyncSet
   metadata:
@@ -47534,12 +47600,20 @@ objects:
             labels:
               severity: warning
               namespace: openshift-monitoring
+            annotations:
+              description: The average reported ebs_iops_credits value has been below
+                40 for an hour.
+              summary: EBS IOPS burst balance has dropped below 40.
           - alert: EbsVolumeBurstBalanceLT20PctSRE
             expr: avg(ebs_iops_credits) < 20
             for: 60m
             labels:
               severity: critical
               namespace: openshift-monitoring
+            annotations:
+              description: The average reported ebs_iops_credits value has been below
+                20 for an hour.
+              summary: EBS IOPS burst balance has dropped below 20.
 - apiVersion: hive.openshift.io/v1
   kind: SelectorSyncSet
   metadata:
@@ -47582,6 +47656,11 @@ objects:
             labels:
               severity: critical
               namespace: openshift-monitoring
+            annotations:
+              description: No up metric has been reported for the cloud-ingress-operator
+                service in the openshift-cloud-ingress-operator namespace for 15 minutes,
+                so Prometheus is no longer scraping a target for it.
+              summary: cloud-ingress-operator is offline.
 - apiVersion: hive.openshift.io/v1
   kind: SelectorSyncSet
   metadata:
@@ -48175,9 +48254,10 @@ objects:
               severity: critical
               namespace: '{{ $labels.namespace }}'
             annotations:
-              message: The VPC Endpoint {{ $labels.vpce_id }} created by {{ $labels.namespace
+              description: The VPC Endpoint {{ $labels.vpce_id }} created by {{ $labels.namespace
                 }}/{{ $labels.name }} has been in a pendingAcceptance state for 5m
                 and requires SRE action.
+              summary: A VPC endpoint has been awaiting acceptance for five minutes.
     - apiVersion: monitoring.coreos.com/v1
       kind: PrometheusRule
       metadata:
@@ -48201,9 +48281,10 @@ objects:
               severity: critical
               namespace: openshift-monitoring
             annotations:
-              message: Critical - node file system almost full on {{ $labels.label_node_role_kubernetes_io
+              description: Critical - node file system almost full on {{ $labels.label_node_role_kubernetes_io
                 }} node, instance {{ $labels.instance }}.  {{ $labels.instance }}
                 is only {{ $value }}% free.
+              summary: The root filesystem of a master or infra node is almost full.
 - apiVersion: hive.openshift.io/v1
   kind: SelectorSyncSet
   metadata:
@@ -48253,8 +48334,9 @@ objects:
               severity: critical
               namespace: '{{ $labels.namespace }}'
             annotations:
-              message: The Goalert service for cluster {{ $labels.service_name }}
-                has inactive heartbeatmonitor for 120m and requires SRE action.
+              description: The Goalert service for cluster {{ $labels.service_name
+                }} has inactive heartbeatmonitor for 120m and requires SRE action.
+              summary: A GoAlert heartbeat monitor has been inactive for two hours.
 - apiVersion: hive.openshift.io/v1
   kind: SelectorSyncSet
   metadata:
@@ -48560,7 +48642,8 @@ objects:
               namespace: openshift-compliance-monkey
               link: https://github.com/openshift/ops-sop/blob/master/v4/alerts/hypershift/KubeletDebuggingHandlersEnabledSRE.md
             annotations:
-              message: Kubelet debugging handlers are enabled on this cluster.
+              description: Kubelet debugging handlers are enabled on this cluster.
+              summary: Kubelet debug handlers are enabled on a management cluster.
     - apiVersion: monitoring.coreos.com/v1
       kind: PrometheusRule
       metadata:
@@ -48582,7 +48665,8 @@ objects:
               node: '{{ $labels.node }}'
               link: https://github.com/openshift/ops-sop/blob/master/v4/alerts/hypershift/MachineOutOfCompliance.md
             annotations:
-              message: A machine on a management cluster is older than 28 days.
+              description: A machine on a management cluster is older than 28 days.
+              summary: A management cluster machine has exceeded its maximum age.
     - apiVersion: monitoring.coreos.com/v1
       kind: PrometheusRule
       metadata:
@@ -50294,8 +50378,9 @@ objects:
               severity: critical
               namespace: openshift-network-operator
             annotations:
-              message: Live migration from SDN to OVN is taking much longer than expected
-                to complete.
+              description: Live migration from SDN to OVN is taking much longer than
+                expected to complete.
+              summary: Live migration from SDN to OVN is taking longer than expected.
           - alert: NetworkMigrationBlocked
             expr: cluster:usage:network_live_migration_blocked == 1
             for: 5m
@@ -50303,8 +50388,9 @@ objects:
               severity: warning
               namespace: openshift-network-operator
             annotations:
-              message: Network operator cannot start the requested migration from
+              description: Network operator cannot start the requested migration from
                 SDN to OVN due to {{ $labels.reason }}.
+              summary: Live migration from SDN to OVN is blocked.
 - apiVersion: hive.openshift.io/v1
   kind: SelectorSyncSet
   metadata:
