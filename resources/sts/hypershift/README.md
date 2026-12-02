@@ -2,7 +2,7 @@
 
 This directory (`resources/sts/hypershift/` in [`openshift/managed-cluster-config`](https://github.com/openshift/managed-cluster-config/tree/master/resources/sts/hypershift)) is the Red Hat source of truth for the **unversioned AWS managed policies** used by ROSA Hosted Control Planes (HCP).
 
-Unlike ROSA Classic, HCP policies are not versioned per OpenShift Y-stream. AWS owns and publishes the managed policies globally (`arn:<partition>:iam::aws:policy/service-role/<PolicyName>`), and updates apply automatically to every attached role across customer accounts.
+Unlike ROSA Classic, HCP policies are not versioned per OpenShift Y-stream. AWS owns and publishes the managed policies globally (under `arn:<partition>:iam::aws:policy/service-role/<PolicyName>`, or `/policy/<PolicyName>` for Shared VPC and ECR policies), and updates apply automatically to every attached role across customer accounts.
 
 ---
 
@@ -13,30 +13,29 @@ Every ROSA HCP cluster attaches AWS managed policies to two role groups inside t
 1. **Account-wide roles** — created once per prefix (`*-HCP-ROSA-*-Role`) and shared across clusters.
 2. **Per-cluster operator roles** — created per HCP cluster and assumed by control-plane/cluster operators via OIDC STS.
 
-> **ARN format:** All ROSA policies attach via `arn:<partition>:iam::aws:policy/service-role/<PolicyName>`. The Zero Egress ECR policy (`AmazonEC2ContainerRegistryReadOnly`) uses `/policy/` instead of `/service-role/`.  
-> **Size note (`>6.1 KB`):** Five HCP policies exceed the standard 6,144-byte customer-managed policy limit (`ROSAInstallerPolicy`, `ROSAControlPlaneOperatorPolicy`, `ROSANodePoolManagementPolicy`, `ROSAAmazonEBSCSIDriverOperatorPolicy`, and `ROSAKarpenterControllerPolicy`), which is one reason AWS managed policies (or split custom policies when testing) are required.
+> **ARN format:** ROSA policies attach via `arn:<partition>:iam::aws:policy/service-role/<PolicyName>`, except `ROSASharedVPCRoute53Policy`, `ROSASharedVPCEndpointPolicy`, and the Zero Egress ECR policy (`AmazonEC2ContainerRegistryReadOnly`), which use `arn:<partition>:iam::aws:policy/<PolicyName>`.
 
 ```mermaid
 flowchart LR
   subgraph AWS["Customer AWS Account"]
     direction TB
     subgraph ACCT["Account-Wide Roles (created once per prefix)"]
-      I["*-HCP-ROSA-Installer-Role<br/>ROSAInstallerPolicy (>6.1 KB)"]
+      I["*-HCP-ROSA-Installer-Role<br/>ROSAInstallerPolicy"]
       S["*-HCP-ROSA-Support-Role<br/>ROSASRESupportPolicy"]
       W["*-HCP-ROSA-Worker-Role<br/>ROSAWorkerInstancePolicy<br/>+ AmazonEC2ContainerRegistryReadOnly (Zero Egress)"]
       SV["Shared VPC (VPC owner account, optional)<br/>ROSASharedVPCRoute53Policy<br/>ROSASharedVPCEndpointPolicy"]
     end
 
     subgraph OPS["Per-Cluster Operator Roles (OIDC STS, unique per HCP)"]
-      CPO["Control Plane Operator → ROSAControlPlaneOperatorPolicy (>6.1 KB)"]
-      CAPA["CAPA / NodePool Mgr → ROSANodePoolManagementPolicy (>6.1 KB)"]
-      CSI["EBS CSI Driver Operator → ROSAAmazonEBSCSIDriverOperatorPolicy (>6.1 KB)"]
+      CPO["Control Plane Operator → ROSAControlPlaneOperatorPolicy"]
+      CAPA["CAPA / NodePool Mgr → ROSANodePoolManagementPolicy"]
+      CSI["EBS CSI Driver Operator → ROSAAmazonEBSCSIDriverOperatorPolicy"]
       KCM["Kube Controller Mgr → ROSAKubeControllerPolicy"]
       REG["Image Registry Operator → ROSAImageRegistryOperatorPolicy"]
       ING["Ingress Operator → ROSAIngressOperatorPolicy"]
       CNCC["Cloud Network Config → ROSACloudNetworkConfigOperatorPolicy"]
       KMS["KMS Provider (etcd) → ROSAKMSProviderPolicy"]
-      KARP["Karpenter (optional) → ROSAKarpenterControllerPolicy (>6.1 KB)"]
+      KARP["Karpenter (optional) → ROSAKarpenterControllerPolicy"]
     end
   end
 ```
@@ -73,7 +72,7 @@ flowchart LR
 
 1. **Account roles (`rosa create account-roles --hosted-cp`):** Fetches `sts_hcp_*` ARNs from OCM, creates the 3 account roles, tags them `rosa_managed_policies=true`, and calls `iam:AttachRolePolicy`.
 2. **OIDC config (`rosa create oidc-config --mode=auto`):** Registers the OIDC provider in OCM and AWS IAM for STS `WebIdentity` trust on operator roles.
-3. **Operator roles (`rosa create operator-roles --hosted-cp --prefix <p>`):** Calls `sts_credential_requests` (`is_hypershift=true`) and `sts_policies`, maps `openshift_hcp_*` keys to AWS ARNs, and attaches them (plus Shared VPC policies if configured).
+3. **Operator roles (`rosa create operator-roles --hosted-cp --prefix <p>`):** Calls `sts_credential_requests` (`is_hypershift=true`) and `sts_policies`, maps `openshift_hcp_*` keys to AWS ARNs, and attaches them. For Shared VPC clusters, `ROSASharedVPCRoute53Policy` and `ROSASharedVPCEndpointPolicy` attach to the VPC owner's Route 53 and VPC endpoint roles; passing `--route53-role-arn` and `--vpc-endpoint-role-arn` grants the cluster's operator roles `sts:AssumeRole` access to those VPC-owner roles (whose trust policies must also allow the operator roles).
 4. **Cluster create (`rosa create cluster --hosted-cp --sts ...`):** OCM preflight runs `validateRoles`, `ValidateSupportRoleForSts`, and Zero Egress ECR checks against the attached AWS managed policies.
 5. **Live HCP runtime:** HyperShift CPO, CAPA, KCM, EBS CSI, Ingress, CNCC, KMS, and (optionally) Karpenter assume their OIDC roles backed by the AWS managed policies.
 
@@ -93,7 +92,7 @@ All 15 JSON files in `resources/sts/hypershift/`:
 
 | AWS Managed Policy | MCC File (`resources/sts/hypershift/`) | Services | Scope / Notes |
 |---|---|---|---|
-| [ROSAInstallerPolicy](https://docs.aws.amazon.com/aws-managed-policy/latest/reference/ROSAInstallerPolicy.html) `>6.1 KB` | [`sts_hcp_installer_permission_policy.json`](./sts_hcp_installer_permission_policy.json) | `ec2`, `elb`, `iam`, `kms`, `route53`, `secretsmanager`, `servicequotas` | Cluster provisioning, OIDC secret read, CapRes, subnet k8s tags, role attachment checks. Boundary: `red-hat-managed`, approved AMIs, `rosa-service-managed-*`. |
+| [ROSAInstallerPolicy](https://docs.aws.amazon.com/aws-managed-policy/latest/reference/ROSAInstallerPolicy.html) | [`sts_hcp_installer_permission_policy.json`](./sts_hcp_installer_permission_policy.json) | `ec2`, `elb`, `iam`, `kms`, `route53`, `secretsmanager`, `servicequotas` | Cluster provisioning, OIDC secret read, CapRes, subnet k8s tags, role attachment checks. Boundary: `red-hat-managed`, approved AMIs, `rosa-service-managed-*`. |
 | [ROSASRESupportPolicy](https://docs.aws.amazon.com/aws-managed-policy/latest/reference/ROSASRESupportPolicy.html) | [`sts_hcp_support_permission_policy.json`](./sts_hcp_support_permission_policy.json) | `cloudtrail`, `cloudwatch`, `ec2`, `elb`, `iam`, `route53`, `sts` | SRE diagnostics + EC2 lifecycle on `red-hat-managed` instances. Intentionally excludes SQS/EventBridge (`ops-sop`). |
 | [ROSAWorkerInstancePolicy](https://docs.aws.amazon.com/aws-managed-policy/latest/reference/ROSAWorkerInstancePolicy.html) | [`sts_hcp_worker_instance_permission_policy.json`](./sts_hcp_worker_instance_permission_policy.json) | `ec2`, `ecr` | Worker bootstrap & Red Hat ECR pulls. Zero Egress also requires `AmazonEC2ContainerRegistryReadOnly`. |
 | [ROSASharedVPCRoute53Policy](https://docs.aws.amazon.com/aws-managed-policy/latest/reference/ROSASharedVPCRoute53Policy.html) | [`openshift_hcp_shared_vpc_route_53_credentials_policy.json`](./openshift_hcp_shared_vpc_route_53_credentials_policy.json) | `route53`, `tag` | Shared VPC DNS records restricted via `ChangeResourceRecordSetsNormalizedRecordNames` (`.hypershift.local`, `.openshiftapps.com`, etc.). |
@@ -103,10 +102,10 @@ All 15 JSON files in `resources/sts/hypershift/`:
 
 | AWS Managed Policy | MCC File (`resources/sts/hypershift/`) | Services | Scope / Notes |
 |---|---|---|---|
-| [ROSAAmazonEBSCSIDriverOperatorPolicy](https://docs.aws.amazon.com/aws-managed-policy/latest/reference/ROSAAmazonEBSCSIDriverOperatorPolicy.html) `>6.1 KB` | [`openshift_hcp_cluster_csi_driver_ebs_operator_cloud_credentials_policy.json`](./openshift_hcp_cluster_csi_driver_ebs_operator_cloud_credentials_policy.json) | `ec2`, `kms` | EBS CSI 1.61: volumes, snapshots, lock/FSR, user-brought volumes + CMK KMS grants (`EncryptionContextSubset` `aws:ebs:id`). |
-| [ROSAKarpenterControllerPolicy](https://docs.aws.amazon.com/aws-managed-policy/latest/reference/ROSAKarpenterControllerPolicy.html) `>6.1 KB` | [`openshift_hcp_karpenter_controller_credentials_policy.json`](./openshift_hcp_karpenter_controller_credentials_policy.json) | `ec2`, `iam`, `kms`, `pricing` | Optional (AutoNode). Dynamic EC2 fleets, Launch Templates, Pricing API, EBS KMS grants, `rosa-service-managed-*` instance profiles. Added Jul 2026. |
-| [ROSANodePoolManagementPolicy](https://docs.aws.amazon.com/aws-managed-policy/latest/reference/ROSANodePoolManagementPolicy.html) `>6.1 KB` | [`openshift_hcp_capa_controller_manager_credentials_policy.json`](./openshift_hcp_capa_controller_manager_credentials_policy.json) | `ec2`, `iam`, `kms`, `sqs` | CAPA worker lifecycle, CapRes, KMS root vol, SQS Spot (`red-hat=true`). Upstream MCC + AWS Nov 5, 2026 added `DeleteTags` & IMDS modify. |
-| [ROSAControlPlaneOperatorPolicy](https://docs.aws.amazon.com/aws-managed-policy/latest/reference/ROSAControlPlaneOperatorPolicy.html) `>6.1 KB` | [`openshift_hcp_control_plane_operator_credentials_policy.json`](./openshift_hcp_control_plane_operator_credentials_policy.json) | `ec2`, `route53` | VPCE, tagged SGs, Route 53 DNS. Upstream MCC + AWS Nov 12, 2026 added hosted-zone create/tag/delete for Managed DNS. |
+| [ROSAAmazonEBSCSIDriverOperatorPolicy](https://docs.aws.amazon.com/aws-managed-policy/latest/reference/ROSAAmazonEBSCSIDriverOperatorPolicy.html) | [`openshift_hcp_cluster_csi_driver_ebs_operator_cloud_credentials_policy.json`](./openshift_hcp_cluster_csi_driver_ebs_operator_cloud_credentials_policy.json) | `ec2`, `kms` | EBS CSI 1.61: volumes, snapshots, lock/FSR, user-brought volumes + CMK KMS grants (`EncryptionContextSubset` `aws:ebs:id`). |
+| [ROSAKarpenterControllerPolicy](https://docs.aws.amazon.com/aws-managed-policy/latest/reference/ROSAKarpenterControllerPolicy.html) | [`openshift_hcp_karpenter_controller_credentials_policy.json`](./openshift_hcp_karpenter_controller_credentials_policy.json) | `ec2`, `iam`, `kms`, `pricing` | Optional (AutoNode). Dynamic EC2 fleets, Launch Templates, Pricing API, EBS KMS grants, `rosa-service-managed-*` instance profiles. Added Jul 2026. |
+| [ROSANodePoolManagementPolicy](https://docs.aws.amazon.com/aws-managed-policy/latest/reference/ROSANodePoolManagementPolicy.html) | [`openshift_hcp_capa_controller_manager_credentials_policy.json`](./openshift_hcp_capa_controller_manager_credentials_policy.json) | `ec2`, `iam`, `kms`, `sqs` | CAPA worker lifecycle, CapRes, KMS root vol, SQS Spot (`red-hat=true`). Upstream MCC + AWS Nov 5, 2026 added `DeleteTags` & IMDS modify. |
+| [ROSAControlPlaneOperatorPolicy](https://docs.aws.amazon.com/aws-managed-policy/latest/reference/ROSAControlPlaneOperatorPolicy.html) | [`openshift_hcp_control_plane_operator_credentials_policy.json`](./openshift_hcp_control_plane_operator_credentials_policy.json) | `ec2`, `route53` | VPCE, tagged SGs, Route 53 DNS. Upstream MCC + AWS Nov 12, 2026 added hosted-zone create/tag/delete for Managed DNS. |
 | [ROSAKubeControllerPolicy](https://docs.aws.amazon.com/aws-managed-policy/latest/reference/ROSAKubeControllerPolicy.html) | [`openshift_hcp_kube_controller_manager_credentials_policy.json`](./openshift_hcp_kube_controller_manager_credentials_policy.json) | `ec2`, `elasticloadbalancing`, `kms` | Kubernetes Service NLB/ELB, target groups, SGs, KMS `DescribeKey`. Updated Mar 2026. |
 | [ROSAImageRegistryOperatorPolicy](https://docs.aws.amazon.com/aws-managed-policy/latest/reference/ROSAImageRegistryOperatorPolicy.html) | [`openshift_hcp_image_registry_operator_permission_policy.json`](./openshift_hcp_image_registry_operator_permission_policy.json) | `s3` | Scoped S3 bucket & object management for internal registry across Commercial & GovCloud. |
 | [ROSAIngressOperatorPolicy](https://docs.aws.amazon.com/aws-managed-policy/latest/reference/ROSAIngressOperatorPolicy.html) | [`openshift_hcp_cluster_ingress_operator_cloud_credentials_policy.json`](./openshift_hcp_cluster_ingress_operator_cloud_credentials_policy.json) | `elasticloadbalancing`, `route53`, `tag` | ELB describe, `tag:GetResources` for hosted zone discovery, Route 53 record edits. |
