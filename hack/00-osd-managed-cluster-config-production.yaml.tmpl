@@ -45898,9 +45898,8 @@ objects:
               severity: critical
               namespace: openshift-monitoring
             annotations:
-              description: No up metric has been reported for the configure-alertmanager-operator
-                service for 15 minutes, so Prometheus is no longer scraping a target
-                for it.
+              description: No up metric matching the configure-alertmanager-operator
+                service has been present for 15 minutes.
               summary: The configure-alertmanager-operator up metric is missing.
     - apiVersion: monitoring.coreos.com/v1
       kind: PrometheusRule
@@ -46593,10 +46592,10 @@ objects:
               send_managed_notification: 'true'
               managed_notification_template: KubeNodeUnschedulableSRE
             annotations:
-              description: At least one worker node has been unschedulable at every
-                point in the last hour, though not necessarily the same node throughout.
-              summary: The number of unschedulable worker nodes has stayed above zero
-                for more than an hour.
+              description: The number of worker nodes whose unschedulable flag was
+                set across a 30-minute window has stayed above zero for the 31 minutes
+                since; the nodes counted need not be the same throughout.
+              summary: The count of unschedulable worker nodes has stayed above zero.
           - alert: ControlPlaneNodeUnschedulableSRE
             expr: '(
 
@@ -47680,9 +47679,9 @@ objects:
               severity: critical
               namespace: openshift-monitoring
             annotations:
-              description: No up metric has been reported for the cloud-ingress-operator
-                service in the openshift-cloud-ingress-operator namespace for 15 minutes,
-                so Prometheus is no longer scraping a target for it.
+              description: No up metric matching the cloud-ingress-operator service
+                in the openshift-cloud-ingress-operator namespace has been present
+                for 15 minutes.
               summary: The cloud-ingress-operator up metric is missing.
 - apiVersion: hive.openshift.io/v1
   kind: SelectorSyncSet
@@ -49887,7 +49886,8 @@ objects:
               managed_notification_template: MultipleIngressControllersDetected
             annotations:
               description: The audit exporter's user-created IngressController counter
-                rose between the two most recent five-minute windows; the customer
+                is higher in the most recent five-minute window than in the preceding
+                one, where an absent preceding sample counts as zero; the customer
                 is notified via service log.
               summary: A user-created ingress controller was detected.
 - apiVersion: hive.openshift.io/v1
