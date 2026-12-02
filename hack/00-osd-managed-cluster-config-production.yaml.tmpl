@@ -31580,45 +31580,62 @@ objects:
           \     - name: \"spec_info\"\n          help: \"Static spec-derived info\
           \ for a nodepool\"\n          each:\n            type: Info\n          \
           \  info:\n                labelsFromPath:\n                  market_type:\
-          \ [spec, platform, aws, placement, marketType]\n    # ---- Velero Backup\
-          \ CRs ----\n    # Two metrics needed because newly enqueued backups have\
-          \ status: {}\n    # (no phase set yet), and KSM Info metrics are NOT emitted\
-          \ when the\n    # labelsFromPath path cannot resolve.\n    #\n    # \"created\"\
-          \ (Gauge): always emits for every Backup CR \u2192 gives total count.\n\
-          \    # \"info\" (Info): only emits when status.phase exists \u2192 gives\
-          \ count by phase.\n    # Enqueued backups = count(created) - count(info).\n\
-          \    - groupVersionKind:\n        group: velero.io\n        version: v1\n\
-          \        kind: Backup\n      metricNamePrefix: velero_backup_cr\n      labelsFromPath:\n\
-          \        backup_name:\n          - metadata\n          - name\n        exported_namespace:\n\
-          \          - metadata\n          - namespace\n      metrics:\n        -\
-          \ name: \"created\"\n          help: \"Creation timestamp of Velero backup\
-          \ CR (always emitted).\"\n          each:\n            type: Gauge\n   \
-          \         gauge:\n              path: [metadata, creationTimestamp]\n  \
-          \      - name: \"info\"\n          help: \"Velero backup CR with phase label\
-          \ (only when phase exists).\"\n          each:\n            type: Info\n\
-          \            info:\n              labelsFromPath:\n                phase:\
-          \ [status, phase]\n    # ---- Velero DeleteBackupRequest CRs ----\n    #\
-          \ Same pattern as Backups: most DBRs have status: {} while enqueued,\n \
-          \   # only the one actively being processed has status.phase: InProgress.\n\
-          \    # \"created\" gives total count, \"info\" gives count by phase.\n \
-          \   - groupVersionKind:\n        group: velero.io\n        version: v1\n\
-          \        kind: DeleteBackupRequest\n      metricNamePrefix: velero_dbr_cr\n\
-          \      labelsFromPath:\n        dbr_name:\n          - metadata\n      \
-          \    - name\n        exported_namespace:\n          - metadata\n       \
-          \   - namespace\n      metrics:\n        - name: \"created\"\n         \
-          \ help: \"Creation timestamp of Velero DBR (always emitted).\"\n       \
-          \   each:\n            type: Gauge\n            gauge:\n              path:\
-          \ [metadata, creationTimestamp]\n        - name: \"info\"\n          help:\
-          \ \"Velero DBR with phase label (only when phase exists).\"\n          each:\n\
-          \            type: Info\n            info:\n              labelsFromPath:\n\
-          \                phase: [status, phase]\n    # ---- VolumeSnapshotContent\
-          \ (cluster-scoped) ----\n    # With deletionPolicy=Delete, VSCs should not\
-          \ persist.\n    # Any existing VSC is an orphan from a stuck deletion.\n\
-          \    # Signal: count > 0 = problem.\n    - groupVersionKind:\n        group:\
-          \ snapshot.storage.k8s.io\n        version: v1\n        kind: VolumeSnapshotContent\n\
-          \      metricNamePrefix: velero_vsc_cr\n      labelsFromPath:\n        vsc_name:\n\
-          \          - metadata\n          - name\n      metrics:\n        - name:\
-          \ \"created\"\n          help: \"Creation timestamp of VolumeSnapshotContent\
+          \ [spec, platform, aws, placement, marketType]\n    # ---- HostedCluster\
+          \ release / control plane release override ----\n    # spec.controlPlaneRelease\
+          \ is optional: it is only set when the control\n    # plane is pinned to\
+          \ a different release payload than the data plane.\n    - groupVersionKind:\n\
+          \        group: hypershift.openshift.io\n        version: v1beta1\n    \
+          \    kind: HostedCluster\n      metricNamePrefix: hypershift_hostedcluster\n\
+          \      labelsFromPath:\n        hostedcluster_name:\n          - metadata\n\
+          \          - name\n        exported_namespace:\n          - metadata\n \
+          \         - namespace\n        _id:\n          - metadata\n          - labels\n\
+          \          - \"api.openshift.com/id\"\n        cluster_name:\n         \
+          \ - metadata\n          - labels\n          - \"api.openshift.com/name\"\
+          \n      metrics:\n        - name: \"control_plane_release_info\"\n     \
+          \     help: \"Release configuration of a HostedCluster. release_image is\
+          \ always present; control_plane_release_image is present only when spec.controlPlaneRelease\
+          \ pins the control plane to a different payload.\"\n          each:\n  \
+          \          type: Info\n            info:\n                labelsFromPath:\n\
+          \                  control_plane_release_image: [spec, controlPlaneRelease,\
+          \ image]\n                  release_image: [spec, release, image]\n    #\
+          \ ---- Velero Backup CRs ----\n    # Two metrics needed because newly enqueued\
+          \ backups have status: {}\n    # (no phase set yet), and KSM Info metrics\
+          \ are NOT emitted when the\n    # labelsFromPath path cannot resolve.\n\
+          \    #\n    # \"created\" (Gauge): always emits for every Backup CR \u2192\
+          \ gives total count.\n    # \"info\" (Info): only emits when status.phase\
+          \ exists \u2192 gives count by phase.\n    # Enqueued backups = count(created)\
+          \ - count(info).\n    - groupVersionKind:\n        group: velero.io\n  \
+          \      version: v1\n        kind: Backup\n      metricNamePrefix: velero_backup_cr\n\
+          \      labelsFromPath:\n        backup_name:\n          - metadata\n   \
+          \       - name\n        exported_namespace:\n          - metadata\n    \
+          \      - namespace\n      metrics:\n        - name: \"created\"\n      \
+          \    help: \"Creation timestamp of Velero backup CR (always emitted).\"\n\
+          \          each:\n            type: Gauge\n            gauge:\n        \
+          \      path: [metadata, creationTimestamp]\n        - name: \"info\"\n \
+          \         help: \"Velero backup CR with phase label (only when phase exists).\"\
+          \n          each:\n            type: Info\n            info:\n         \
+          \     labelsFromPath:\n                phase: [status, phase]\n    # ----\
+          \ Velero DeleteBackupRequest CRs ----\n    # Same pattern as Backups: most\
+          \ DBRs have status: {} while enqueued,\n    # only the one actively being\
+          \ processed has status.phase: InProgress.\n    # \"created\" gives total\
+          \ count, \"info\" gives count by phase.\n    - groupVersionKind:\n     \
+          \   group: velero.io\n        version: v1\n        kind: DeleteBackupRequest\n\
+          \      metricNamePrefix: velero_dbr_cr\n      labelsFromPath:\n        dbr_name:\n\
+          \          - metadata\n          - name\n        exported_namespace:\n \
+          \         - metadata\n          - namespace\n      metrics:\n        - name:\
+          \ \"created\"\n          help: \"Creation timestamp of Velero DBR (always\
+          \ emitted).\"\n          each:\n            type: Gauge\n            gauge:\n\
+          \              path: [metadata, creationTimestamp]\n        - name: \"info\"\
+          \n          help: \"Velero DBR with phase label (only when phase exists).\"\
+          \n          each:\n            type: Info\n            info:\n         \
+          \     labelsFromPath:\n                phase: [status, phase]\n    # ----\
+          \ VolumeSnapshotContent (cluster-scoped) ----\n    # With deletionPolicy=Delete,\
+          \ VSCs should not persist.\n    # Any existing VSC is an orphan from a stuck\
+          \ deletion.\n    # Signal: count > 0 = problem.\n    - groupVersionKind:\n\
+          \        group: snapshot.storage.k8s.io\n        version: v1\n        kind:\
+          \ VolumeSnapshotContent\n      metricNamePrefix: velero_vsc_cr\n      labelsFromPath:\n\
+          \        vsc_name:\n          - metadata\n          - name\n      metrics:\n\
+          \        - name: \"created\"\n          help: \"Creation timestamp of VolumeSnapshotContent\
           \ (always emitted).\"\n          each:\n            type: Gauge\n      \
           \      gauge:\n              path: [metadata, creationTimestamp]\n    #\
           \ ---- VolumeSnapshot (namespace-scoped) ----\n    # Same as VSC: should\
@@ -31673,6 +31690,7 @@ objects:
       - apiGroups:
         - hypershift.openshift.io
         resources:
+        - hostedclusters
         - nodepools
         verbs:
         - get
@@ -48241,6 +48259,51 @@ objects:
             annotations:
               message: The Goalert service for cluster {{ $labels.service_name }}
                 has inactive heartbeatmonitor for 120m and requires SRE action.
+- apiVersion: hive.openshift.io/v1
+  kind: SelectorSyncSet
+  metadata:
+    labels:
+      managed.openshift.io/gitHash: ${IMAGE_TAG}
+      managed.openshift.io/gitRepoName: ${REPO_NAME}
+      managed.openshift.io/osd: 'true'
+    name: sre-prometheus-hypershift-hostedcluster-metrics
+  spec:
+    clusterDeploymentSelector:
+      matchLabels:
+        api.openshift.com/managed: 'true'
+      matchExpressions:
+      - key: api.openshift.com/environment
+        operator: In
+        values:
+        - integration
+      - key: ext-hypershift.openshift.io/cluster-type
+        operator: In
+        values:
+        - management-cluster
+      - key: api.openshift.com/fedramp
+        operator: NotIn
+        values:
+        - 'true'
+    resourceApplyMode: Sync
+    resources:
+    - apiVersion: monitoring.rhobs/v1
+      kind: PrometheusRule
+      metadata:
+        labels:
+          prometheus: hostedcluster-control-plane-release
+          role: alert-rules
+        name: hostedcluster-control-plane-release
+        namespace: openshift-observability-rhobs
+      spec:
+        groups:
+        - name: hostedcluster-control-plane-release
+          interval: 60s
+          rules:
+          - record: sre:hostedcluster_control_plane_release:count
+            expr: count(hypershift_hostedcluster_control_plane_release_info{control_plane_release_image!=""})
+              or vector(0)
+          - record: sre:hostedcluster:count
+            expr: count(hypershift_hostedcluster_control_plane_release_info) or vector(0)
 - apiVersion: hive.openshift.io/v1
   kind: SelectorSyncSet
   metadata:

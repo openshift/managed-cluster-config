@@ -1,0 +1,56 @@
+---
+apiVersion: monitoring.rhobs/v1
+kind: PrometheusRule
+metadata:
+  labels:
+    prometheus: hostedcluster-control-plane-release
+    role: alert-rules
+  name: hostedcluster-control-plane-release
+  namespace: openshift-observability-rhobs
+spec:
+  groups:
+    # Per-management-cluster counts of HostedClusters that pin their control
+    # plane to a separate release payload (spec.controlPlaneRelease), plus the
+    # HostedCluster total to divide by. Both are remote-written to the HCP
+    # telemeter (see the Telemetry-custom keep regex in osd-fleet-manager's
+    # managed-cluster-monitoring-stack.yaml), so keep them cheap: count() drops
+    # all labels, leaving only the MonitoringStack external labels (mc_name,
+    # _mc_id, region, sector, env) plus _id, which the remoteWrite relabeling
+    # fills in with the management cluster ID.
+    #
+    # Fleet-wide, in RHOBS:
+    #   ratio of MCs with at least one override =
+    #     count(sre:hostedcluster_control_plane_release:count > 0)
+    #       / count(sre:hostedcluster:count > 0)
+    #   ratio of HostedClusters with an override =
+    #     sum(sre:hostedcluster_control_plane_release:count)
+    #       / sum(sre:hostedcluster:count)
+    #
+    # Both denominators are guarded with `> 0` / sum rather than a bare count of
+    # MCs on purpose: an MC whose kube-state-metrics is down records 0 for both
+    # rules, so it drops out of numerator and denominator instead of being
+    # silently counted as "no overrides".
+    - name: hostedcluster-control-plane-release
+      interval: 60s
+      rules:
+        # hypershift_hostedcluster_control_plane_release_info is emitted by the
+        # hypershift-kube-state-metrics deployment for EVERY HostedCluster, with
+        # control_plane_release_image absent on those without an override, so the
+        # label matcher is what selects the overridden ones (an absent label
+        # matches ""). Do not simplify this to a bare count() of the series --
+        # that counts every HostedCluster on the MC, which is what the companion
+        # rule below is for.
+        #
+        # `or vector(0)` keeps the series present (at 0) when no cluster on the
+        # MC has an override; the fleet-wide ratio needs those MCs to report.
+        - record: sre:hostedcluster_control_plane_release:count
+          expr: |-
+            count(hypershift_hostedcluster_control_plane_release_info{control_plane_release_image!=""}) or vector(0)
+        # Total HostedClusters on this management cluster. Same info metric with
+        # no label matcher, since it is emitted once per HostedCluster.
+        # A recorded 0 means either an MC with no HostedClusters or one whose
+        # kube-state-metrics is not reporting -- in both cases it should be left
+        # out of a fleet ratio, hence the `> 0` guards documented above.
+        - record: sre:hostedcluster:count
+          expr: |-
+            count(hypershift_hostedcluster_control_plane_release_info) or vector(0)

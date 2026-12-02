@@ -1,0 +1,23 @@
+---
+# Scoped to integration while this is being validated. Widen by adding
+# "staging" and then "production" to the environment values; the rules
+# themselves need no change.
+#
+# The cluster-type/fedramp expressions must stay in sync with
+# deploy/hypershift-kube-state-metrics/config.yaml: these rules aggregate
+# metrics produced by that kube-state-metrics deployment, and a cluster that
+# records them without producing the underlying metrics would report a
+# misleading 0.
+deploymentMode: "SelectorSyncSet"
+selectorSyncSet:
+  matchExpressions:
+  - key: api.openshift.com/environment
+    operator: In
+    values: ["integration"]
+  - key: ext-hypershift.openshift.io/cluster-type
+    operator: In
+    values: ["management-cluster"]
+  - key: api.openshift.com/fedramp
+    operator: NotIn
+    values: ["true"]
+  resourceApplyMode: "Sync"
