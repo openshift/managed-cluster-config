@@ -75,6 +75,38 @@ data:
                 info:
                     labelsFromPath:
                       market_type: [spec, platform, aws, placement, marketType]
+        # ---- HostedCluster release / control plane release override ----
+        # spec.controlPlaneRelease is optional: it is only set when the control
+        # plane is pinned to a different release payload than the data plane.
+        - groupVersionKind:
+            group: hypershift.openshift.io
+            version: v1beta1
+            kind: HostedCluster
+          metricNamePrefix: hypershift_hostedcluster
+          labelsFromPath:
+            hostedcluster_name:
+              - metadata
+              - name
+            exported_namespace:
+              - metadata
+              - namespace
+            _id:
+              - metadata
+              - labels
+              - "api.openshift.com/id"
+            cluster_name:
+              - metadata
+              - labels
+              - "api.openshift.com/name"
+          metrics:
+            - name: "control_plane_release_info"
+              help: "Release configuration of a HostedCluster. release_image is always present; control_plane_release_image is present only when spec.controlPlaneRelease pins the control plane to a different payload."
+              each:
+                type: Info
+                info:
+                    labelsFromPath:
+                      control_plane_release_image: [spec, controlPlaneRelease, image]
+                      release_image: [spec, release, image]
         # ---- Velero Backup CRs ----
         # Two metrics needed because newly enqueued backups have status: {}
         # (no phase set yet), and KSM Info metrics are NOT emitted when the
