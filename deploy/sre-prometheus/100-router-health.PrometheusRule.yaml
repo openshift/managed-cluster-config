@@ -19,6 +19,9 @@ spec:
       labels:
         severity: warning
         namespace: openshift-monitoring
+      annotations:
+        description: Fewer than 50% of the default router's replicas have been ready on average over the last hour.
+        summary: Default router availability is below 50%.
     - alert: RouterAvailabilityLT30PctSRE
       expr: |
         (sum(avg_over_time(kube_replicationcontroller_status_ready_replicas[1h])) by (replicationcontroller,namespace) 
@@ -28,3 +31,7 @@ spec:
       labels:
         severity: critical
         namespace: openshift-monitoring
+      annotations:
+        description: Fewer than 30% of the default router's replicas have been ready on average over the last hour.
+        runbook_url: https://github.com/openshift/managed-cluster-config/pull/2946?runbook=TODO-replace-with-alert-specific-runbook
+        summary: Default router availability is below 30%.

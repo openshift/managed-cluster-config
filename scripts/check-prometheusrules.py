@@ -29,6 +29,15 @@ import oyaml as yaml
 
 _VALID_SEVERITY_RE = re.compile(r'^(critical|warning|info)$')
 
+# PrometheusRule is served by two API groups in the manifests under deploy/:
+# monitoring.coreos.com, used by most rules, and monitoring.rhobs, used by the
+# rules the observability operator reconciles. Both are alerting rules this
+# repository ships, so the same conventions apply to both and both are checked.
+_PROMETHEUSRULE_API_VERSIONS = (
+    'monitoring.coreos.com/v1',
+    'monitoring.rhobs/v1',
+)
+
 _SEARCH_DIRS = [
     Path('.', 'deploy'),
 ]
@@ -232,7 +241,7 @@ def _find_prometheusrule_files(directories):
                     doc = yaml.safe_load(content)
                     if (isinstance(doc, dict)
                             and doc.get('kind') == 'PrometheusRule'
-                            and doc.get('apiVersion') == 'monitoring.coreos.com/v1'):
+                            and doc.get('apiVersion') in _PROMETHEUSRULE_API_VERSIONS):
                         files.append((path, doc))
                 except yaml.YAMLError as e:
                     if 'kind: PrometheusRule' in content:

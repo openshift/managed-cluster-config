@@ -14,6 +14,11 @@ python3 scripts/check-prometheusrules.py
 # See docs/prometheus-rule-tests.md.
 IN_CONTAINER=true make test-prometheusrules
 
+# the PrometheusRule checker is the gate that keeps new alerts conformant, so its own
+# behaviour is covered by unit tests.  PYTHONDONTWRITEBYTECODE keeps __pycache__ out of
+# the working tree, which the no-uncommitted-changes gate at the end would otherwise trip on.
+PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s scripts -p 'test_check_prometheusrules.py'
+
 # if running `make` changes anything, fail the build
 # order is inconsistent across systems, sort the template file.. it's not perfect but it's better than nothing
 for environment in integration stage production;

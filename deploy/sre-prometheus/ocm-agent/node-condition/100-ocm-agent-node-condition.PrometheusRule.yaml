@@ -43,6 +43,8 @@ spec:
         condition: "DiskPressure"
         explanation: " Consider moving application storage off the worker node and into persistent volumes."
         documentation: "https://access.redhat.com/documentation/en-us/red_hat_openshift_service_on_aws/4/html/storage/configuring-persistent-storage"
+        description: "A machineset has continuously had at least one worker node reporting DiskPressure as true or unknown for at least 20 minutes; the customer is notified via service log."
+        summary: "A worker node reports disk pressure or an unknown disk-pressure state."
     - alert: NodeConditionMemoryPressureNotificationSRE
       expr: count by (machineset, condition, status)
             (
@@ -60,6 +62,8 @@ spec:
         condition: "MemoryPressure"
         explanation: ""
         documentation: "https://access.redhat.com/documentation/en-us/red_hat_openshift_service_on_aws/4/html/cluster_administration/manage-nodes-using-machine-pools#nodes-cluster-resource-configure"
+        description: "A machineset has continuously had at least one worker node reporting MemoryPressure as true or unknown for at least 20 minutes; the customer is notified via service log."
+        summary: "A worker node reports memory pressure or an unknown memory-pressure state."
     - alert: NodeConditionPIDPressureNotificationSRE
       expr: count by (machineset, condition, status)
             (
@@ -77,6 +81,8 @@ spec:
         condition: "PIDPressure"
         explanation: " This means that more than the maximum allowed number of process identifiers are consumed on one or more worker nodes. This is likely to create instability in the node, as required system services may not be able to create new processes."
         documentation: "https://access.redhat.com/articles/7033551"
+        description: "A machineset has continuously had at least one worker node reporting PIDPressure as true or unknown for at least 20 minutes; the customer is notified via service log."
+        summary: "A worker node reports PID pressure or an unknown PID-pressure state."
     - alert: NodeConditionNetworkUnavailableNotificationSRE
       expr: count by (machineset, condition, status)
             (
@@ -94,6 +100,8 @@ spec:
         condition: "NetworkUnavailable"
         explanation: " Red Hat SRE will be alerted and triage issues. If action is required, a proactive case will be opened by Red Hat."
         documentation: "https://docs.openshift.com/rosa/rosa_planning/rosa-cloud-expert-prereq-checklist.html#networking-prerequisites"
+        description: "A machineset has continuously had at least one worker node reporting NetworkUnavailable as true or unknown for at least 10 minutes; the customer is notified via service log."
+        summary: "A worker node reports an unavailable or unknown network state."
 
   # https://redhat.atlassian.net/browse/MCS-36
   - name: sre-node-condition-managed-notification-alerts.worker-auto-replaced

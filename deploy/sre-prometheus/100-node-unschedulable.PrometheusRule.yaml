@@ -21,12 +21,13 @@ spec:
         ) 
       for: 31m
       labels:
-        severity: Warning
+        severity: warning
         namespace: openshift-monitoring
         send_managed_notification: "true"
         managed_notification_template: "KubeNodeUnschedulableSRE"  
       annotations:
-        message: "One or more nodes have been unschedulable for more than an hour."
+        description: "The number of worker nodes whose unschedulable flag was set across a 30-minute window has stayed above zero for the 31 minutes since; the nodes counted need not be the same throughout."
+        summary: The count of unschedulable worker nodes has stayed above zero.
     - alert: ControlPlaneNodeUnschedulableSRE
       expr: |-
         (
@@ -41,4 +42,6 @@ spec:
         severity: critical
         namespace: openshift-monitoring
       annotations:
-        message: "The managed node {{ $labels.node }} has been unschedulable for more than an hour."
+        description: "The managed node {{ $labels.node }} has been unschedulable for more than an hour."
+        runbook_url: https://github.com/openshift/managed-cluster-config/pull/2946?runbook=TODO-replace-with-alert-specific-runbook
+        summary: A control plane or infra node has been unschedulable for more than an hour.

@@ -44,7 +44,9 @@ spec:
           severity: critical
           namespace: openshift-network-operator
         annotations:
-          message: Live migration from SDN to OVN is taking much longer than expected to complete.
+          description: Live migration from SDN to OVN is taking much longer than expected to complete.
+          runbook_url: https://github.com/openshift/managed-cluster-config/pull/2946?runbook=TODO-replace-with-alert-specific-runbook
+          summary: Live migration from SDN to OVN is taking longer than expected.
       - alert: NetworkMigrationBlocked
         expr: cluster:usage:network_live_migration_blocked == 1
         for: 5m
@@ -52,4 +54,5 @@ spec:
           severity: warning
           namespace: openshift-network-operator
         annotations:
-          message: Network operator cannot start the requested migration from SDN to OVN due to {{ $labels.reason }}.
+          description: Network operator cannot start the requested migration from SDN to OVN due to {{ $labels.reason }}.
+          summary: Live migration from SDN to OVN is blocked.

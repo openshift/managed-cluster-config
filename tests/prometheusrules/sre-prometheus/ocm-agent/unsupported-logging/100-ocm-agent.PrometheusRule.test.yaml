@@ -1,0 +1,89 @@
+rule_files:
+  - deploy/sre-prometheus/ocm-agent/unsupported-logging/100-ocm-agent.PrometheusRule.yaml
+
+evaluation_interval: 1m
+
+tests:
+  - name: a critical Elasticsearch disk watermark alert keeps firing
+    interval: 1m
+    input_series:
+      - series: 'ALERTS{alertname="ElasticsearchNodeDiskWatermarkReached",alertstate="firing",namespace="openshift-logging",severity="critical"}'
+        values: '1x40'
+    alert_rule_test:
+      - eval_time: 29m
+        alertname: ElasticsearchNodeDiskWatermarkReachedNotificationSRE
+        exp_alerts: []
+      - eval_time: 31m
+        alertname: ElasticsearchNodeDiskWatermarkReachedNotificationSRE
+        exp_alerts:
+          - exp_labels:
+              severity: info
+              namespace: openshift-logging
+              send_managed_notification: "true"
+              managed_notification_template: ElasticsearchNodeDiskWatermarkReached
+            exp_annotations:
+              description: At least one critical ElasticsearchNodeDiskWatermarkReached alert has been firing in the openshift-logging namespace throughout the last 30 minutes; the customer is notified via service log.
+              summary: An Elasticsearch node has reached a disk watermark.
+
+  - name: a warning disk watermark alert is below the critical filter
+    interval: 1m
+    input_series:
+      - series: 'ALERTS{alertname="ElasticsearchNodeDiskWatermarkReached",alertstate="firing",namespace="openshift-logging",severity="warning"}'
+        values: '1x40'
+    alert_rule_test:
+      - eval_time: 31m
+        alertname: ElasticsearchNodeDiskWatermarkReachedNotificationSRE
+        exp_alerts: []
+
+  - name: Elasticsearch disk space stays low
+    interval: 1m
+    input_series:
+      # This rule, unlike its two siblings, has no severity matcher.
+      - series: 'ALERTS{alertname="ElasticsearchDiskSpaceRunningLow",alertstate="firing",namespace="openshift-logging",severity="warning"}'
+        values: '1x40'
+    alert_rule_test:
+      - eval_time: 29m
+        alertname: ElasticsearchDiskSpaceRunningLowNotificationSRE
+        exp_alerts: []
+      - eval_time: 31m
+        alertname: ElasticsearchDiskSpaceRunningLowNotificationSRE
+        exp_alerts:
+          - exp_labels:
+              severity: info
+              namespace: openshift-logging
+              send_managed_notification: "true"
+              managed_notification_template: ElasticsearchDiskSpaceRunningLow
+            exp_annotations:
+              description: At least one ElasticsearchDiskSpaceRunningLow alert has been firing in the openshift-logging namespace throughout the last 30 minutes; the customer is notified via service log.
+              summary: Elasticsearch disk space is running low.
+
+  - name: low disk space in another namespace does not notify
+    interval: 1m
+    input_series:
+      - series: 'ALERTS{alertname="ElasticsearchDiskSpaceRunningLow",alertstate="firing",namespace="openshift-monitoring",severity="warning"}'
+        values: '1x40'
+    alert_rule_test:
+      - eval_time: 31m
+        alertname: ElasticsearchDiskSpaceRunningLowNotificationSRE
+        exp_alerts: []
+
+  - name: the Elasticsearch cluster stays unhealthy
+    interval: 1m
+    input_series:
+      - series: 'ALERTS{alertname="ElasticsearchClusterNotHealthy",alertstate="firing",namespace="openshift-logging",severity="critical"}'
+        values: '1x20'
+    alert_rule_test:
+      - eval_time: 9m
+        alertname: ElasticsearchClusterNotHealthyNotificationSRE
+        exp_alerts: []
+      - eval_time: 11m
+        alertname: ElasticsearchClusterNotHealthyNotificationSRE
+        exp_alerts:
+          - exp_labels:
+              severity: info
+              namespace: openshift-logging
+              send_managed_notification: "true"
+              managed_notification_template: ElasticsearchClusterNotHealthy
+            exp_annotations:
+              description: At least one critical ElasticsearchClusterNotHealthy alert has been firing in the openshift-logging namespace throughout the last 10 minutes; the customer is notified via service log.
+              summary: The Elasticsearch cluster is not healthy.
