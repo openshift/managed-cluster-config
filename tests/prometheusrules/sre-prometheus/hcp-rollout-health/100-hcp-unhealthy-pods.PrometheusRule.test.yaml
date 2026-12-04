@@ -1,0 +1,139 @@
+# sre:hcp_unhealthy_pods:count records one series per hosted control plane
+# namespace, counting pods that are not Ready, with Job-owned pods excluded.
+#
+# There are no alerting rules in this file, so the tests use promql_expr_test
+# rather than alert_rule_test. The three cases below cover the parts of the
+# expression that are easy to get wrong and impossible to eyeball:
+#
+#   1. the two federated Prometheus replicas must not double-count,
+#   2. completed Job-owned pods must not hold the series above zero at rest,
+#   3. the hosted cluster id must come out of the namespace, not be left for
+#      the remoteWrite relabeling to fill with the management cluster's id,
+#   4. a healthy control plane must record 0 rather than drop its series, so
+#      that "healthy" and "no telemetry" stay distinguishable,
+#   5. but a namespace with no source telemetry at all must still produce
+#      nothing, so the zero is never fabricated.
+#
+# This is a monitoring.rhobs/v1 rule.
+rule_files:
+  - deploy/sre-prometheus/hcp-rollout-health/100-hcp-unhealthy-pods.PrometheusRule.yaml
+
+evaluation_interval: 1m
+
+tests:
+  # kube_pod_status_ready is federated from both prometheus-k8s-0 and
+  # prometheus-k8s-1, so every pod appears as two identical series that differ
+  # only by the "pod" label of the scraping Prometheus. Without the
+  # `max by (namespace, pod)` the count would be 4 here instead of 2.
+  - name: two not-ready pods seen via both federated replicas are counted once each
+    interval: 1m
+    input_series:
+      - series: 'kube_pod_status_ready{namespace="ocm-int-abc123-mycluster",pod="kube-apiserver-1",condition="true",prometheus="openshift-monitoring/k8s",prometheus_replica="prometheus-k8s-0"}'
+        values: '0x10'
+      - series: 'kube_pod_status_ready{namespace="ocm-int-abc123-mycluster",pod="kube-apiserver-1",condition="true",prometheus="openshift-monitoring/k8s",prometheus_replica="prometheus-k8s-1"}'
+        values: '0x10'
+      - series: 'kube_pod_status_ready{namespace="ocm-int-abc123-mycluster",pod="kube-apiserver-2",condition="true",prometheus="openshift-monitoring/k8s",prometheus_replica="prometheus-k8s-0"}'
+        values: '0x10'
+      - series: 'kube_pod_status_ready{namespace="ocm-int-abc123-mycluster",pod="kube-apiserver-2",condition="true",prometheus="openshift-monitoring/k8s",prometheus_replica="prometheus-k8s-1"}'
+        values: '0x10'
+      # A ready pod in the same namespace must not be counted.
+      - series: 'kube_pod_status_ready{namespace="ocm-int-abc123-mycluster",pod="etcd-0",condition="true",prometheus="openshift-monitoring/k8s",prometheus_replica="prometheus-k8s-0"}'
+        values: '1x10'
+    promql_expr_test:
+      - expr: sre:hcp_unhealthy_pods:count
+        eval_time: 5m
+        exp_samples:
+          - labels: 'sre:hcp_unhealthy_pods:count{namespace="ocm-int-abc123-mycluster", _id="abc123"}'
+            value: 2
+
+  # The only pods that are persistently not Ready in a healthy hosted control
+  # plane are completed Job pods: olm-collect-profiles-* and
+  # featuregate-generator-*. A Succeeded pod is not Ready, so without the
+  # `unless on (namespace, pod)` against created_by_kind="Job" the series would
+  # sit at 2 forever and never read zero at rest.
+  #
+  # The expected value is a labelled 0, not an absent sample: the namespace is
+  # reporting and is healthy, which must not look like missing telemetry.
+  - name: completed Job-owned pods record zero rather than a positive count
+    interval: 1m
+    input_series:
+      - series: 'kube_pod_status_ready{namespace="ocm-int-abc123-mycluster",pod="olm-collect-profiles-29938344-jdhgq",condition="true",prometheus_replica="prometheus-k8s-0"}'
+        values: '0x10'
+      - series: 'kube_pod_info{namespace="ocm-int-abc123-mycluster",pod="olm-collect-profiles-29938344-jdhgq",created_by_kind="Job",prometheus_replica="prometheus-k8s-0"}'
+        values: '1x10'
+      - series: 'kube_pod_status_ready{namespace="ocm-int-abc123-mycluster",pod="featuregate-generator-vgzlv",condition="true",prometheus_replica="prometheus-k8s-0"}'
+        values: '0x10'
+      - series: 'kube_pod_info{namespace="ocm-int-abc123-mycluster",pod="featuregate-generator-vgzlv",created_by_kind="Job",prometheus_replica="prometheus-k8s-0"}'
+        values: '1x10'
+    promql_expr_test:
+      - expr: sre:hcp_unhealthy_pods:count
+        eval_time: 5m
+        exp_samples:
+          - labels: 'sre:hcp_unhealthy_pods:count{namespace="ocm-int-abc123-mycluster", _id="abc123"}'
+            value: 0
+
+  # A control plane whose pods are all Ready must record 0. Without the
+  # `or ... * 0` baseline the `== 0` comparison filters every series away and
+  # the namespace produces no sample, making a recovered rollout
+  # indistinguishable from a management cluster that stopped reporting.
+  - name: a fully healthy hosted control plane records zero, not nothing
+    interval: 1m
+    input_series:
+      - series: 'kube_pod_status_ready{namespace="ocm-int-abc123-mycluster",pod="kube-apiserver-1",condition="true",prometheus_replica="prometheus-k8s-0"}'
+        values: '1x10'
+      - series: 'kube_pod_status_ready{namespace="ocm-int-abc123-mycluster",pod="kube-apiserver-1",condition="true",prometheus_replica="prometheus-k8s-1"}'
+        values: '1x10'
+      - series: 'kube_pod_status_ready{namespace="ocm-int-abc123-mycluster",pod="etcd-0",condition="true",prometheus_replica="prometheus-k8s-0"}'
+        values: '1x10'
+    promql_expr_test:
+      - expr: sre:hcp_unhealthy_pods:count
+        eval_time: 5m
+        exp_samples:
+          - labels: 'sre:hcp_unhealthy_pods:count{namespace="ocm-int-abc123-mycluster", _id="abc123"}'
+            value: 0
+
+  # The zero must come from real telemetry, never be fabricated. A pod that
+  # stops reporting entirely leaves no series, and the rule must then produce
+  # nothing rather than claim the control plane is healthy.
+  - name: a namespace with no source telemetry produces no sample
+    interval: 1m
+    input_series:
+      # Reports for the first 3 minutes, then the series ends.
+      - series: 'kube_pod_status_ready{namespace="ocm-int-abc123-mycluster",pod="kube-apiserver-1",condition="true",prometheus_replica="prometheus-k8s-0"}'
+        values: '1x3'
+    promql_expr_test:
+      # While it is reporting and healthy: a labelled zero.
+      - expr: sre:hcp_unhealthy_pods:count
+        eval_time: 2m
+        exp_samples:
+          - labels: 'sre:hcp_unhealthy_pods:count{namespace="ocm-int-abc123-mycluster", _id="abc123"}'
+            value: 0
+      # Well after the source series ends (beyond the 5m lookback): nothing.
+      - expr: sre:hcp_unhealthy_pods:count
+        eval_time: 20m
+        exp_samples: []
+
+  # A ReplicaSet-owned pod is not excluded, and each hosted control plane gets
+  # its own series with "_id" taken from the middle field of the namespace.
+  - name: each hosted control plane reports separately with its own id
+    interval: 1m
+    input_series:
+      - series: 'kube_pod_status_ready{namespace="ocm-int-abc123-mycluster",pod="kube-apiserver-1",condition="true",prometheus_replica="prometheus-k8s-0"}'
+        values: '0x10'
+      - series: 'kube_pod_info{namespace="ocm-int-abc123-mycluster",pod="kube-apiserver-1",created_by_kind="ReplicaSet",prometheus_replica="prometheus-k8s-0"}'
+        values: '1x10'
+      - series: 'kube_pod_status_ready{namespace="ocm-int-def456-other",pod="openshift-apiserver-1",condition="true",prometheus_replica="prometheus-k8s-0"}'
+        values: '0x10'
+      - series: 'kube_pod_status_ready{namespace="ocm-int-def456-other",pod="openshift-apiserver-2",condition="true",prometheus_replica="prometheus-k8s-0"}'
+        values: '0x10'
+      # A namespace that is not a hosted control plane must be ignored.
+      - series: 'kube_pod_status_ready{namespace="openshift-monitoring",pod="prometheus-k8s-0",condition="true",prometheus_replica="prometheus-k8s-0"}'
+        values: '0x10'
+    promql_expr_test:
+      - expr: sort(sre:hcp_unhealthy_pods:count)
+        eval_time: 5m
+        exp_samples:
+          - labels: 'sre:hcp_unhealthy_pods:count{namespace="ocm-int-abc123-mycluster", _id="abc123"}'
+            value: 1
+          - labels: 'sre:hcp_unhealthy_pods:count{namespace="ocm-int-def456-other", _id="def456"}'
+            value: 2

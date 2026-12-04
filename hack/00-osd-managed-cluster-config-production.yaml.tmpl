@@ -48262,6 +48262,51 @@ objects:
       managed.openshift.io/gitHash: ${IMAGE_TAG}
       managed.openshift.io/gitRepoName: ${REPO_NAME}
       managed.openshift.io/osd: 'true'
+    name: sre-prometheus-hcp-rollout-health
+  spec:
+    clusterDeploymentSelector:
+      matchLabels:
+        api.openshift.com/managed: 'true'
+      matchExpressions:
+      - key: ext-hypershift.openshift.io/cluster-type
+        operator: In
+        values:
+        - management-cluster
+      - key: api.openshift.com/fedramp
+        operator: NotIn
+        values:
+        - 'true'
+    resourceApplyMode: Sync
+    resources:
+    - apiVersion: monitoring.rhobs/v1
+      kind: PrometheusRule
+      metadata:
+        labels:
+          prometheus: hcp-unhealthy-pods
+          role: alert-rules
+        name: hcp-unhealthy-pods
+        namespace: openshift-observability-rhobs
+      spec:
+        groups:
+        - name: hcp-rollout-health
+          interval: 60s
+          rules:
+          - record: sre:hcp_unhealthy_pods:count
+            expr: "label_replace(\n  (\n    count by (namespace) (\n      (max by\
+              \ (namespace, pod) (\n         kube_pod_status_ready{namespace=~\"ocm-.*\"\
+              , condition=\"true\"}) == 0)\n      unless on (namespace, pod)\n   \
+              \    max by (namespace, pod) (\n         kube_pod_info{namespace=~\"\
+              ocm-.*\", created_by_kind=\"Job\"})\n    )\n    or\n    count by (namespace)\
+              \ (\n      max by (namespace, pod) (\n        kube_pod_status_ready{namespace=~\"\
+              ocm-.*\", condition=\"true\"})\n    ) * 0\n  ),\n  \"_id\", \"$1\",\
+              \ \"namespace\", \"ocm-[^-]+-([^-]+)-.*\")"
+- apiVersion: hive.openshift.io/v1
+  kind: SelectorSyncSet
+  metadata:
+    labels:
+      managed.openshift.io/gitHash: ${IMAGE_TAG}
+      managed.openshift.io/gitRepoName: ${REPO_NAME}
+      managed.openshift.io/osd: 'true'
     name: sre-prometheus-insights
   spec:
     clusterDeploymentSelector:
