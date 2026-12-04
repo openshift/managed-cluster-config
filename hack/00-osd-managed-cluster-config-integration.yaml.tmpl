@@ -45842,9 +45842,10 @@ objects:
               severity: warning
               namespace: openshift-monitoring
             annotations:
-              message: Active AlertManager silences have been detected on the cluster
-                for the last 15 minutes. As a result, active alerts may potentially
+              description: Active AlertManager silences have been detected on the
+                cluster for the last 15 minutes. As a result, active alerts may potentially
                 not be being reported back.
+              summary: Alerts may be suppressed by active Alertmanager silences.
     - apiVersion: monitoring.coreos.com/v1
       kind: PrometheusRule
       metadata:
@@ -45896,6 +45897,11 @@ objects:
             labels:
               severity: critical
               namespace: openshift-monitoring
+            annotations:
+              description: No up metric has been reported for the configure-alertmanager-operator
+                service for 15 minutes, so Prometheus is no longer scraping a target
+                for it.
+              summary: configure-alertmanager-operator is offline.
     - apiVersion: monitoring.coreos.com/v1
       kind: PrometheusRule
       metadata:
@@ -46270,8 +46276,10 @@ objects:
               maturity: immature
               source: https://issues.redhat.com//browse/OSD-9911
             annotations:
-              message: Reconciliations of the MNMO operator ( {{ $labels.name }} )
-                have failed in the past 15 minutes.
+              description: Reconciliations of the MNMO operator ( {{ $labels.name
+                }} ) have failed in the past 15 minutes.
+              summary: The managed-node-metadata-operator machineset controller is
+                failing to reconcile.
               link: https://github.com/openshift/ops-sop/blob/master/v4/alerts/MNMOTooManyReconcileFailures.md
     - apiVersion: monitoring.coreos.com/v1
       kind: PrometheusRule
@@ -46370,7 +46378,9 @@ objects:
               severity: warning
               namespace: '{{ $labels.namespace }}'
             annotations:
-              message: Consecutive hourly Velero backups have not successfully completed
+              description: Consecutive hourly Velero backups have not successfully
+                completed
+              summary: Consecutive hourly Velero object backups are missing.
           - alert: VeleroDailyFullBackupMissed
             expr: 'time() - clamp_min(velero_backup_last_successful_timestamp{namespace="openshift-velero",schedule="daily-full-backup"},
 
@@ -46382,7 +46392,8 @@ objects:
               severity: warning
               namespace: '{{ $labels.namespace }}'
             annotations:
-              message: The daily Velero backup has not successfully completed
+              description: The daily Velero backup has not successfully completed
+              summary: The daily Velero full backup is missing.
           - alert: VeleroWeeklyFullBackupMissed
             expr: 'time() - clamp_min(velero_backup_last_successful_timestamp{namespace="openshift-velero",schedule="weekly-full-backup"},
 
@@ -46394,7 +46405,8 @@ objects:
               severity: warning
               namespace: '{{ $labels.namespace }}'
             annotations:
-              message: The weekly Velero backup has not successfully completed
+              description: The weekly Velero backup has not successfully completed
+              summary: The weekly Velero full backup is missing.
     - apiVersion: monitoring.coreos.com/v1
       kind: PrometheusRule
       metadata:
@@ -46615,8 +46627,9 @@ objects:
               namespace: openshift-monitoring
               link: https://github.com/openshift/ops-sop/blob/master/v4/alerts/OCMAgentResponseFailureServiceLogsSRE.md
             annotations:
-              message: OCM Agent has failed to receive a response from the service_logs
+              description: OCM Agent has failed to receive a response from the service_logs
                 service for 60 minutes.
+              summary: OCM Agent is not getting a response from the service_logs service.
           - alert: OCMAgentOperatorPullSecretInvalidSRE
             expr: ocm_agent_operator_pull_secret_invalid > 0
             for: 15m
@@ -46625,8 +46638,9 @@ objects:
               namespace: openshift-monitoring
               link: https://github.com/openshift/ops-sop/blob/master/v4/alerts/OCMAgentResponseFailureServiceLogsSRE.md#verify-cluster-pull-secrets
             annotations:
-              message: OCM Agent Operator cannot retrieve or parse the cluster's `cloud.openshift.com`
-                pull secret.
+              description: OCM Agent Operator cannot retrieve or parse the cluster's
+                `cloud.openshift.com` pull secret.
+              summary: OCM Agent Operator cannot read the cluster pull secret.
           - alert: OCMAgentPullSecretInvalidSRE
             expr: ocm_agent_pull_secret_invalid > 0
             for: 15m
@@ -46635,7 +46649,8 @@ objects:
               namespace: openshift-monitoring
               link: https://github.com/openshift/ops-sop/blob/master/v4/alerts/OCMAgentResponseFailureServiceLogsSRE.md#verify-cluster-pull-secrets
             annotations:
-              message: OCM Agent pull secret auth token is not valid.
+              description: OCM Agent pull secret auth token is not valid.
+              summary: OCM Agent pull secret auth token is invalid.
           - alert: OCMAgentServiceLogsSentExceedingLimit
             expr: sum(increase(ocm_agent_service_log_sent_total[3d])) > 10
             labels:
@@ -46643,8 +46658,10 @@ objects:
               namespace: openshift-monitoring
               link: https://github.com/openshift/ops-sop/blob/master/v4/alerts/OCMAgentServiceLogsSentExceedingLimit.md
             annotations:
-              message: OCM Agent has sent an excessive number of service logs, potentially
-                indicating an issue. Immediate investigation may be required.
+              description: OCM Agent has sent an excessive number of service logs,
+                potentially indicating an issue. Immediate investigation may be required.
+              summary: OCM Agent has sent more than ten service logs in the last three
+                days.
     - apiVersion: monitoring.coreos.com/v1
       kind: PrometheusRule
       metadata:
@@ -49091,8 +49108,10 @@ objects:
               link: https://github.com/openshift/ops-sop/blob/master/v4/troubleshoot/clusteroperators/monitoring.md
               short_window: 5m
             annotations:
-              message: 'High error budget burn for the monitoring cluster operator
+              description: 'High error budget burn for the monitoring cluster operator
                 (current value: {{ $value }})'
+              summary: The monitoring cluster operator is burning its error budget
+                over the 5m and 1h windows.
           - alert: ClusterMonitoringErrorBudgetBurnSRE
             expr: '1 - ( sum(sum_over_time(cluster_operator_up{name="monitoring",reason!~".*UserWorkload.*"}[30m]))
               / sum(count_over_time(cluster_operator_up{name="monitoring",reason!~".*UserWorkload.*"}[30m]))
@@ -49114,8 +49133,10 @@ objects:
               link: https://github.com/openshift/ops-sop/blob/master/v4/troubleshoot/clusteroperators/monitoring.md
               short_window: 30m
             annotations:
-              message: 'High error budget burn for the monitoring cluster operator
+              description: 'High error budget burn for the monitoring cluster operator
                 (current value: {{ $value }})'
+              summary: The monitoring cluster operator is burning its error budget
+                over the 30m and 6h windows.
         - name: customer-user-workload-monitoring-error-budget-burn
           rules:
           - alert: UserWorkloadMonitoringErrorBudgetBurn
@@ -49138,8 +49159,10 @@ objects:
               link: https://github.com/openshift/ops-sop/blob/master/v4/troubleshoot/clusteroperators/monitoring.md
               short_window: 5m
             annotations:
-              message: 'High error budget burn for User Workload Monitoring (current
+              description: 'High error budget burn for User Workload Monitoring (current
                 value: {{ $value }})'
+              summary: User workload monitoring is burning its error budget over the
+                5m and 1h windows.
           - alert: UserWorkloadMonitoringErrorBudgetBurn
             expr: '1 - ( sum(sum_over_time(cluster_operator_up{name="monitoring",reason=~".*UserWorkload.*"}[30m]))
               / sum(count_over_time(cluster_operator_up{name="monitoring",reason=~".*UserWorkload.*"}[30m]))
@@ -49161,8 +49184,10 @@ objects:
               send_managed_notification: 'true'
               managed_notifcation_template: UWMDeploymentErrorBudgetBurn
             annotations:
-              message: 'High error budget burn for User Workload Monitoring (current
+              description: 'High error budget burn for User Workload Monitoring (current
                 value: {{ $value }})'
+              summary: User workload monitoring is burning its error budget over the
+                30m and 6h windows.
     - apiVersion: monitoring.coreos.com/v1
       kind: PrometheusRule
       metadata:
@@ -50186,8 +50211,10 @@ objects:
               severity: warning
               namespace: '{{ $labels.namespace }}'
             annotations:
-              message: 'CSV {{ $labels.name }} version {{ $labels.version }} is in
-                an abnormal state. Reason: {{ $labels.reason }}'
+              description: 'CSV {{ $labels.name }} version {{ $labels.version }} is
+                in an abnormal state. Reason: {{ $labels.reason }}'
+              summary: A ClusterServiceVersion has been in an abnormal state for 30
+                minutes.
               link: https://github.com/openshift/ops-sop/blob/master/v4/alerts/CsvAbnormalSRE.md
           - alert: CsvAbnormalReplacingOver4HrSRE
             expr: csv_abnormal{phase=~"(^Replacing$|^Failed$|^Unknown$)",exported_namespace=~"(^openshift.*|^kube.*|^redhat.*|^default$)"}
@@ -50196,8 +50223,10 @@ objects:
               severity: critical
               namespace: '{{ $labels.namespace }}'
             annotations:
-              message: 'CSV {{ $labels.name }} version {{ $labels.version }} is in
-                an abnormal state. Reason: {{ $labels.reason }}'
+              description: 'CSV {{ $labels.name }} version {{ $labels.version }} is
+                in an abnormal state. Reason: {{ $labels.reason }}'
+              summary: A ClusterServiceVersion has been in an abnormal state for 4
+                hours.
               link: https://github.com/openshift/ops-sop/blob/master/v4/alerts/CsvAbnormalSRE.md
 - apiVersion: hive.openshift.io/v1
   kind: SelectorSyncSet
