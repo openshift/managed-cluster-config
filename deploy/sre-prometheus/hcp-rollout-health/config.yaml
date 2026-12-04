@@ -1,20 +1,24 @@
 ---
-# Scoped to integration while this is being validated. Widen by adding
-# "staging" and then "production" to the environment values; the rule itself
-# needs no change.
+# Deployed to management clusters in every environment. There is no
+# environment restriction: the rule's inputs, kube_pod_status_ready and
+# kube_pod_info, reach the HyperShift MonitoringStack through the
+# hypershift-cmo-federate ServiceMonitor, which osd-fleet-manager defines once
+# in config/resources/managed-cluster-monitoring-stack.yaml with no per-
+# environment variants, so the same series exist on integration, stage and
+# production management clusters.
 #
-# FedRAMP is excluded for now. The rule's inputs reach the HyperShift
-# MonitoringStack through the hypershift-cmo-federate ServiceMonitor rather
-# than through deploy/hypershift-kube-state-metrics, so the exclusion is not
-# strictly required the way it is for the hostedcluster metrics -- it is here
-# because that has not been verified on a FedRAMP management cluster, and a
-# rule that records 0 because its inputs are missing is worse than no rule.
+# Recording it everywhere is cheap: it is one recording rule evaluated every
+# 60s against a 2h-retention local Prometheus, producing one series per hosted
+# control plane on that management cluster. It does not leave the management
+# cluster unless the metric name is also added to the Telemetry-custom keep
+# regex in osd-fleet-manager.
+#
+# FedRAMP is excluded to match the other HyperShift metric SelectorSyncSets,
+# not because the inputs are missing -- the FedRAMP MonitoringStack federates
+# the same two metrics. Revisit if the metric is wanted there.
 deploymentMode: "SelectorSyncSet"
 selectorSyncSet:
   matchExpressions:
-  - key: api.openshift.com/environment
-    operator: In
-    values: ["integration"]
   - key: ext-hypershift.openshift.io/cluster-type
     operator: In
     values: ["management-cluster"]
