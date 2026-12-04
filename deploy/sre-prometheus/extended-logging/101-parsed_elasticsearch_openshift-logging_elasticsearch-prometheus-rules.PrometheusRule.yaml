@@ -29,6 +29,7 @@ spec:
         - alert: ElasticsearchClusterNotHealthySRE
           annotations:
             description: Cluster {{ $labels.cluster }} health status has been RED for at least 7m. Cluster does not accept writes, shards may be missing or master node hasn't been elected yet.
+            runbook_url: https://github.com/openshift/managed-cluster-config/pull/2946?runbook=TODO-replace-with-alert-specific-runbook
             summary: Cluster health status is RED
           expr: |
             sum by (cluster) (es_cluster_status == 2)
@@ -156,6 +157,7 @@ spec:
         - alert: ElasticsearchDiskNeedsResizingSRE
           annotations:
             description: Cluster {{ $labels.cluster }} is predicted to be out of disk space within the next 6h and each of its disks should be resized to 400Gi.
+            runbook_url: https://github.com/openshift/managed-cluster-config/pull/2946?runbook=TODO-replace-with-alert-specific-runbook
             summary: Cluster low on disk space and needs resizing
           expr: |
             sum(predict_linear(es_fs_path_available_bytes[6h], 6 * 3600)) < 0
