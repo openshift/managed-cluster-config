@@ -1,0 +1,38 @@
+rule_files:
+  - deploy/sre-prometheus/ocm-agent/legacy-ingress/100-ocm-agent.PrometheusRule.yaml
+
+evaluation_interval: 1m
+
+tests:
+  - name: the audit exporter records a user-created ingress controller
+    interval: 1m
+    input_series:
+      # The counter starts at 1 on the first event, so the rule compares the two
+      # most recent five-minute windows and treats an absent window as zero.
+      - series: 'splunkforwarder_audit_filter_exposed_splunk_event_total{alert="UserCreatedIngressControllerDetected"}'
+        values: '_x5 1x10'
+    alert_rule_test:
+      - eval_time: 2m
+        alertname: MultipleIngressControllersDetectedNotificationSRE
+        exp_alerts: []
+      - eval_time: 8m
+        alertname: MultipleIngressControllersDetectedNotificationSRE
+        exp_alerts:
+          - exp_labels:
+              severity: info
+              namespace: openshift-monitoring
+              send_managed_notification: "true"
+              managed_notification_template: MultipleIngressControllersDetected
+            exp_annotations:
+              description: The audit exporter's user-created IngressController counter is higher in the most recent five-minute window than in the preceding one, where an absent preceding sample counts as zero; the customer is notified via service log.
+              summary: A user-created ingress controller was detected.
+
+  - name: a steady counter does not notify again
+    interval: 1m
+    input_series:
+      - series: 'splunkforwarder_audit_filter_exposed_splunk_event_total{alert="UserCreatedIngressControllerDetected"}'
+        values: '1x20'
+    alert_rule_test:
+      - eval_time: 15m
+        alertname: MultipleIngressControllersDetectedNotificationSRE
+        exp_alerts: []

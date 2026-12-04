@@ -77,8 +77,9 @@ tests:
           - exp_labels:
               severity: warning
               namespace: openshift-monitoring
-            exp_annotations:
-              message: "The cluster's control plane nodes have been undersized for 15 minutes and should be vertically scaled to support the existing workload. See linked SOP for details. Critical alert will be raised at 24 hours."
+            exp_annotations: &resizing_warning
+              description: "The cluster's control plane nodes have been undersized for 15 minutes and should be vertically scaled to support the existing workload. See linked SOP for details. Critical alert will be raised at 24 hours."
+              summary: Control plane nodes have been undersized for 15 minutes.
       # After 24h both rules fire, so both alerts are listed.
       - eval_time: 24h10m
         alertname: ControlPlaneNodesNeedResizingSRE
@@ -86,13 +87,14 @@ tests:
           - exp_labels:
               severity: warning
               namespace: openshift-monitoring
-            exp_annotations:
-              message: "The cluster's control plane nodes have been undersized for 15 minutes and should be vertically scaled to support the existing workload. See linked SOP for details. Critical alert will be raised at 24 hours."
+            exp_annotations: *resizing_warning
           - exp_labels:
               severity: critical
               namespace: openshift-monitoring
             exp_annotations:
-              message: "The cluster's control plane nodes have been undersized for 24 hours and must be vertically scaled to support the existing workload. See linked SOP for details."
+              description: "The cluster's control plane nodes have been undersized for 24 hours and must be vertically scaled to support the existing workload. See linked SOP for details."
+              runbook_url: https://github.com/openshift/managed-cluster-config/pull/2946?runbook=TODO-replace-with-alert-specific-runbook
+              summary: Control plane nodes have been undersized for 24 hours.
 
   - name: control plane memory is above 80% for more than 2h with at least 12h of data
     interval: 5m

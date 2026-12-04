@@ -1,0 +1,115 @@
+rule_files:
+  - deploy/sre-prometheus/ocm-agent/100-ocm-agent.PrometheusRule.yaml
+
+evaluation_interval: 1m
+
+tests:
+  - name: a user workload monitoring volume keeps filling up
+    interval: 1m
+    input_series:
+      - series: 'ALERTS{alertname="KubePersistentVolumeFillingUp",alertstate="firing",namespace="openshift-user-workload-monitoring",persistentvolumeclaim="prometheus-db",severity="warning"}'
+        values: '1x40'
+    alert_rule_test:
+      - eval_time: 29m
+        alertname: KubePersistentVolumeFillingUpSRE
+        exp_alerts: []
+      - eval_time: 31m
+        alertname: KubePersistentVolumeFillingUpSRE
+        exp_alerts:
+          - exp_labels:
+              severity: info
+              namespace: openshift-user-workload-monitoring
+              persistentvolumeclaim: prometheus-db
+              send_managed_notification: "true"
+              managed_notification_template: KubePersistentVolumeFillingUp
+            exp_annotations:
+              description: The upstream KubePersistentVolumeFillingUp alert has been firing for at least 30 minutes for a persistent volume claim in the openshift-user-workload-monitoring namespace; the customer is notified via service log.
+              summary: A user workload monitoring persistent volume is filling up.
+
+  - name: the same upstream alert in another namespace does not notify
+    interval: 1m
+    input_series:
+      - series: 'ALERTS{alertname="KubePersistentVolumeFillingUp",alertstate="firing",namespace="openshift-monitoring",persistentvolumeclaim="prometheus-db",severity="warning"}'
+        values: '1x40'
+    alert_rule_test:
+      - eval_time: 31m
+        alertname: KubePersistentVolumeFillingUpSRE
+        exp_alerts: []
+      - eval_time: 31m
+        alertname: LoggingVolumeFillingUpNotificationSRE
+        exp_alerts: []
+
+  - name: a logging volume keeps filling up
+    interval: 1m
+    input_series:
+      - series: 'ALERTS{alertname="KubePersistentVolumeFillingUp",alertstate="firing",namespace="openshift-logging",persistentvolumeclaim="elasticsearch-data",severity="warning"}'
+        values: '1x40'
+    alert_rule_test:
+      - eval_time: 29m
+        alertname: LoggingVolumeFillingUpNotificationSRE
+        exp_alerts: []
+      - eval_time: 31m
+        alertname: LoggingVolumeFillingUpNotificationSRE
+        exp_alerts:
+          - exp_labels:
+              severity: info
+              namespace: openshift-logging
+              send_managed_notification: "true"
+              managed_notification_template: LoggingVolumeFillingUp
+            exp_annotations:
+              description: At least one upstream KubePersistentVolumeFillingUp alert has been firing in the openshift-logging namespace throughout the last 30 minutes; the customer is notified via service log.
+              summary: A logging persistent volume is filling up.
+
+  - name: more than one default storage class is configured
+    interval: 1m
+    input_series:
+      - series: 'ALERTS{alertname="MultipleDefaultStorageClasses",alertstate="firing",namespace="openshift-cluster-storage-operator",severity="warning"}'
+        values: '1x40'
+    alert_rule_test:
+      - eval_time: 29m
+        alertname: MultipleDefaultStorageClassesNotificationSRE
+        exp_alerts: []
+      - eval_time: 31m
+        alertname: MultipleDefaultStorageClassesNotificationSRE
+        exp_alerts:
+          - exp_labels:
+              severity: info
+              namespace: openshift-cluster-storage-operator
+              send_managed_notification: "true"
+              managed_notification_template: MultipleDefaultStorageClasses
+            exp_annotations:
+              description: At least one upstream MultipleDefaultStorageClasses alert has been firing in the openshift-cluster-storage-operator namespace throughout the last 30 minutes, so more than one storage class is marked as the cluster default; the customer is notified via service log.
+              summary: More than one default storage class is configured.
+
+  - name: the audit exporter records a new validating webhook change
+    interval: 1m
+    input_series:
+      # The counter starts at 1 on the first event, so the rule compares two
+      # five-minute windows and treats an absent window as zero.
+      - series: 'splunkforwarder_audit_filter_exposed_splunk_event_total{alert="NonSystemChangeValidationWebhookConfiguration"}'
+        values: '_x5 1x10'
+    alert_rule_test:
+      - eval_time: 2m
+        alertname: NonSystemChangeValidatingWebhookConfigurationsNotificationSRE
+        exp_alerts: []
+      - eval_time: 8m
+        alertname: NonSystemChangeValidatingWebhookConfigurationsNotificationSRE
+        exp_alerts:
+          - exp_labels:
+              severity: info
+              namespace: audit-exporter
+              send_managed_notification: "true"
+              managed_notification_template: NonSystemChangeValidationWebhookConfigurations
+            exp_annotations:
+              description: The audit exporter recorded at least one new non-system change to a ValidatingWebhookConfiguration in the last five minutes; the customer is notified via service log.
+              summary: A validating webhook configuration was changed outside of a system component.
+
+  - name: a steady webhook counter does not notify again
+    interval: 1m
+    input_series:
+      - series: 'splunkforwarder_audit_filter_exposed_splunk_event_total{alert="NonSystemChangeValidationWebhookConfiguration"}'
+        values: '1x20'
+    alert_rule_test:
+      - eval_time: 15m
+        alertname: NonSystemChangeValidatingWebhookConfigurationsNotificationSRE
+        exp_alerts: []

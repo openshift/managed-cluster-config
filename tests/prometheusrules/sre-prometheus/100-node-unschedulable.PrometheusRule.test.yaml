@@ -1,0 +1,69 @@
+rule_files:
+  - deploy/sre-prometheus/100-node-unschedulable.PrometheusRule.yaml
+
+evaluation_interval: 1m
+
+tests:
+  - name: a worker node stays unschedulable long enough to page
+    interval: 1m
+    input_series:
+      - series: 'kube_node_spec_unschedulable{node="worker-0",job="kube-state-metrics"}'
+        values: '1x75'
+      - series: 'kube_node_role{node="worker-0",role="worker",job="kube-state-metrics"}'
+        values: '1x75'
+    alert_rule_test:
+      # The 30m average is already 1 at the first evaluation, so "for: 31m" starts at once.
+      - eval_time: 30m
+        alertname: KubeNodeUnschedulableSRE
+        exp_alerts: []
+      - eval_time: 62m
+        alertname: KubeNodeUnschedulableSRE
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              namespace: openshift-monitoring
+              send_managed_notification: "true"
+              managed_notification_template: KubeNodeUnschedulableSRE
+            exp_annotations:
+              description: The number of worker nodes whose unschedulable flag was set across a 30-minute window has stayed above zero for the 31 minutes since; the nodes counted need not be the same throughout.
+              summary: The count of unschedulable worker nodes has stayed above zero.
+
+  - name: an unschedulable worker is suppressed while a machine set is upgrading
+    interval: 1m
+    input_series:
+      - series: 'kube_node_spec_unschedulable{node="worker-0",job="kube-state-metrics"}'
+        values: '1x75'
+      - series: 'kube_node_role{node="worker-0",role="worker",job="kube-state-metrics"}'
+        values: '1x75'
+      # The `unless` branch drops the node while an upgrade machine set has replicas.
+      - series: 'mapi_machine_set_status_replicas{name="cluster-abc-worker-upgrade"}'
+        values: '1x75'
+    alert_rule_test:
+      - eval_time: 62m
+        alertname: KubeNodeUnschedulableSRE
+        exp_alerts: []
+
+  - name: an unschedulable infra node does not page as a worker
+    interval: 1m
+    input_series:
+      - series: 'kube_node_spec_unschedulable{node="infra-0",job="kube-state-metrics"}'
+        values: '1x75'
+      - series: 'kube_node_role{node="infra-0",role="infra",job="kube-state-metrics"}'
+        values: '1x75'
+    alert_rule_test:
+      - eval_time: 62m
+        alertname: KubeNodeUnschedulableSRE
+        exp_alerts: []
+
+  - name: a worker that flaps back to schedulable does not page
+    interval: 1m
+    input_series:
+      # avg_over_time over the 30m window is below 1, so the node never qualifies.
+      - series: 'kube_node_spec_unschedulable{node="worker-0",job="kube-state-metrics"}'
+        values: '1x20 0x10 1x45'
+      - series: 'kube_node_role{node="worker-0",role="worker",job="kube-state-metrics"}'
+        values: '1x75'
+    alert_rule_test:
+      - eval_time: 55m
+        alertname: KubeNodeUnschedulableSRE
+        exp_alerts: []

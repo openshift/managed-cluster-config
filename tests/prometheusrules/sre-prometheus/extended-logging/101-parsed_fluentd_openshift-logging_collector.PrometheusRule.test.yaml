@@ -1,0 +1,80 @@
+rule_files:
+  - deploy/sre-prometheus/extended-logging/101-parsed_fluentd_openshift-logging_collector.PrometheusRule.yaml
+
+evaluation_interval: 1m
+
+tests:
+  - name: the fluentd buffer queue grows for an hour on a pod older than an hour
+    interval: 1m
+    input_series:
+      # The rule only considers collectors whose pod started more than an hour ago.
+      - series: 'kube_pod_start_time{pod="fluentd-abcde"}'
+        values: '0x200'
+      # deriv over 10m must be positive and delta over 1h must exceed 1.
+      - series: 'fluentd_output_status_buffer_queue_length{hostname="fluentd-abcde"}'
+        values: '0+1x200'
+    alert_rule_test:
+      # The pod-age term only becomes true after 60m, and "for: 1h" runs from there.
+      - eval_time: 115m
+        alertname: FluentdQueueLengthIncreasingSRE
+        exp_alerts: []
+      - eval_time: 125m
+        alertname: FluentdQueueLengthIncreasingSRE
+        exp_alerts:
+          - exp_labels:
+              pod: fluentd-abcde
+              service: fluentd
+              severity: warning
+              namespace: openshift-logging
+            exp_annotations:
+              description: 'For the last hour, fluentd  average buffer queue length has increased continuously.'
+              summary: Fluentd unable to keep up with traffic over time.
+
+  - name: a flat fluentd buffer queue does not alert
+    interval: 1m
+    input_series:
+      - series: 'kube_pod_start_time{pod="fluentd-abcde"}'
+        values: '0x200'
+      - series: 'fluentd_output_status_buffer_queue_length{hostname="fluentd-abcde"}'
+        values: '5x200'
+    alert_rule_test:
+      - eval_time: 125m
+        alertname: FluentdQueueLengthIncreasingSRE
+        exp_alerts: []
+
+  - name: the collector disk buffer passes 15 percent of the node var filesystem
+    interval: 1m
+    input_series:
+      # 20 bytes of disk buffer against a 100 byte /var filesystem is 20 percent.
+      - series: 'vector_buffer_byte_size{component_kind="sink",buffer_type="disk",hostname="worker-0"}'
+        values: '20x20'
+      - series: 'node_filesystem_size_bytes{mountpoint="/var",instance="worker-0"}'
+        values: '100x20'
+    alert_rule_test:
+      - eval_time: 4m
+        alertname: VectorDiskBufferUsageSRE
+        exp_alerts: []
+      - eval_time: 6m
+        alertname: VectorDiskBufferUsageSRE
+        exp_alerts:
+          - exp_labels:
+              hostname: worker-0
+              instance: worker-0
+              service: collector
+              severity: warning
+              namespace: openshift-logging
+            exp_annotations:
+              description: 'Grandfathered openshift-logging collectors potentially consuming too much node disk, 20% '
+              summary: Detected consuming too much node disk on $labels.hostname host
+
+  - name: a collector disk buffer below the threshold does not alert
+    interval: 1m
+    input_series:
+      - series: 'vector_buffer_byte_size{component_kind="sink",buffer_type="disk",hostname="worker-0"}'
+        values: '10x20'
+      - series: 'node_filesystem_size_bytes{mountpoint="/var",instance="worker-0"}'
+        values: '100x20'
+    alert_rule_test:
+      - eval_time: 6m
+        alertname: VectorDiskBufferUsageSRE
+        exp_alerts: []

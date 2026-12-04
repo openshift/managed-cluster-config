@@ -31,14 +31,16 @@ tests:
               short_window: 5m
               source: "https://issues.redhat.com/browse/OSD-19769"
               link: "https://github.com/openshift/ops-sop/blob/master/v4/troubleshoot/clusteroperators/monitoring.md"
-            exp_annotations: &burn_annotations
-              message: "High error budget burn for the monitoring cluster operator (current value: 1)"
+            exp_annotations: &burn_fast_1
+              description: "High error budget burn for the monitoring cluster operator (current value: 1)"
+              runbook_url: https://github.com/openshift/runbooks/blob/master/alerts/cluster-monitoring-operator/ClusterOperatorDown.md
+              summary: The monitoring cluster operator is burning its error budget over the 5m and 1h windows.
       # After 15m the slow rule fires too, so both alerts are listed.
       - eval_time: 16m
         alertname: ClusterMonitoringErrorBudgetBurnSRE
         exp_alerts:
           - exp_labels: *fast_burn_labels
-            exp_annotations: *burn_annotations
+            exp_annotations: *burn_fast_1
           - exp_labels:
               severity: critical
               namespace: openshift-monitoring
@@ -46,7 +48,10 @@ tests:
               short_window: 30m
               source: "https://issues.redhat.com/browse/OSD-19769"
               link: "https://github.com/openshift/ops-sop/blob/master/v4/troubleshoot/clusteroperators/monitoring.md"
-            exp_annotations: *burn_annotations
+            exp_annotations:
+              description: "High error budget burn for the monitoring cluster operator (current value: 1)"
+              runbook_url: https://github.com/openshift/runbooks/blob/master/alerts/cluster-monitoring-operator/ClusterOperatorDown.md
+              summary: The monitoring cluster operator is burning its error budget over the 30m and 6h windows.
 
   - name: the fast rule keeps firing for 15m after the burn rate drops
     interval: 1m
@@ -65,7 +70,9 @@ tests:
         exp_alerts:
           - exp_labels: *fast_burn_labels
             exp_annotations:
-              message: "High error budget burn for the monitoring cluster operator (current value: 0.4)"
+              description: "High error budget burn for the monitoring cluster operator (current value: 0.4)"
+              runbook_url: https://github.com/openshift/runbooks/blob/master/alerts/cluster-monitoring-operator/ClusterOperatorDown.md
+              summary: The monitoring cluster operator is burning its error budget over the 5m and 1h windows.
           - exp_labels:
               severity: critical
               namespace: openshift-monitoring
@@ -74,7 +81,9 @@ tests:
               source: "https://issues.redhat.com/browse/OSD-19769"
               link: "https://github.com/openshift/ops-sop/blob/master/v4/troubleshoot/clusteroperators/monitoring.md"
             exp_annotations:
-              message: "High error budget burn for the monitoring cluster operator (current value: 0.5238095238095238)"
+              description: "High error budget burn for the monitoring cluster operator (current value: 0.5238095238095238)"
+              runbook_url: https://github.com/openshift/runbooks/blob/master/alerts/cluster-monitoring-operator/ClusterOperatorDown.md
+              summary: The monitoring cluster operator is burning its error budget over the 30m and 6h windows.
       # 20 minutes after the last true evaluation (minute 13), the fast rule has
       # stopped. The slow rule is still firing.
       - eval_time: 35m
@@ -88,7 +97,9 @@ tests:
               source: "https://issues.redhat.com/browse/OSD-19769"
               link: "https://github.com/openshift/ops-sop/blob/master/v4/troubleshoot/clusteroperators/monitoring.md"
             exp_annotations:
-              message: "High error budget burn for the monitoring cluster operator (current value: 0.16666666666666663)"
+              description: "High error budget burn for the monitoring cluster operator (current value: 0.16666666666666663)"
+              runbook_url: https://github.com/openshift/runbooks/blob/master/alerts/cluster-monitoring-operator/ClusterOperatorDown.md
+              summary: The monitoring cluster operator is burning its error budget over the 30m and 6h windows.
 
   - name: a UserWorkload reason does not fire
     interval: 1m
