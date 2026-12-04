@@ -14,12 +14,8 @@ selectorSyncSet:
   - key: hive.openshift.io/cluster-platform
     operator: In
     values: ["aws"]
-  # Include FedRAMP AWS OSD clusters in the same 4.22+ cohort.
+  # Include FedRAMP AWS OSD clusters in the same 4.22+ cohort. The selector
+  # applies across cluster types, including HCP management and service clusters.
   - key: api.openshift.com/product
     operator: NotIn
     values: ["rosa"]
-  # Exclude HyperShift management/service clusters; CPMS boot image management
-  # for the HCP fleet is handled as a separate, dedicated rollout.
-  - key: ext-hypershift.openshift.io/cluster-type
-    operator: NotIn
-    values: ["management-cluster", "management-cluster-v2", "service-cluster"]
