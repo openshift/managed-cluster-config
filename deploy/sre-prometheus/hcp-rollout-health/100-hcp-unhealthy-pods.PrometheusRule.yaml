@@ -1,0 +1,69 @@
+---
+apiVersion: monitoring.rhobs/v1
+kind: PrometheusRule
+metadata:
+  labels:
+    prometheus: hcp-unhealthy-pods
+    # The label the MonitoringStack selects on. It does not mean this file
+    # contains alerting rules -- it does not.
+    role: alert-rules
+  name: hcp-unhealthy-pods
+  namespace: openshift-observability-rhobs
+spec:
+  groups:
+    # Unhealthy pods per hosted control plane, one series per HostedCluster.
+    #
+    # This exists to make a control-plane rollout observable. When a hosted
+    # control plane is patched by pinning spec.controlPlaneRelease to a
+    # separate release payload, the change is invisible to every
+    # version-reporting surface: cluster_version never moves, no
+    # cluster_version{type="updating"} series is created, and
+    # HostedCluster.status.version.history gains no entry. Measured on a real
+    # patch, the CVO-side signals (ClusterVersionProgressing,
+    # cluster_version_payload) covered only the first third of the rollout and
+    # then went quiet while pods were still rolling, and
+    # cluster_version_payload additionally runs backwards when the CVO rolls
+    # itself. Pod health is what tracks the whole thing.
+    #
+    # Readiness, not phase. A CrashLoopBackOff pod reports phase=Running, so a
+    # "pods not Running or Succeeded" count misses most real failures: sampled
+    # across one management cluster, 13 of 19 pods with a broken container were
+    # phase=Running, while all 19 reported ready=false. kube_pod_status_phase
+    # is not federated to this stack in any case.
+    #
+    # Job-owned pods are excluded so the series reads a clean 0 at rest. The
+    # only steady-state not-ready pods in a hosted control plane namespace are
+    # the completed olm-collect-profiles-* and featuregate-generator-* pods,
+    # both Job-owned, and a Succeeded pod is not Ready.
+    #
+    # `max by (namespace, pod)` is load-bearing, not cosmetic. These series are
+    # federated from BOTH prometheus-k8s-0 and prometheus-k8s-1 of the
+    # management cluster's own monitoring stack, so every series appears twice
+    # and a bare count() reports double (measured: a bare
+    # sum(kube_deployment_spec_replicas) gave 148 against a true 74).
+    #
+    # `_id` is set from the namespace on purpose. Unlike cluster_operator_* and
+    # capi_machine_info, kube-state-metrics series carry no _id label, and the
+    # remoteWrite relabeling in osd-fleet-manager fills an empty _id with the
+    # MANAGEMENT cluster's id -- which would collapse every hosted cluster on a
+    # management cluster onto a single identity.
+    #
+    # Forwarding this series to the HCP telemeter needs a companion change to
+    # the Telemetry-custom keep regex in osd-fleet-manager's
+    # managed-cluster-monitoring-stack.yaml. Until that lands the rule is
+    # recorded locally on each management cluster and is queryable there, but
+    # does not reach RHOBS.
+    - name: hcp-rollout-health
+      interval: 60s
+      rules:
+        - record: sre:hcp_unhealthy_pods:count
+          expr: |-
+            label_replace(
+              count by (namespace) (
+                (max by (namespace, pod) (
+                   kube_pod_status_ready{namespace=~"ocm-.*", condition="true"}) == 0)
+                unless on (namespace, pod)
+                 max by (namespace, pod) (
+                   kube_pod_info{namespace=~"ocm-.*", created_by_kind="Job"})
+              ),
+              "_id", "$1", "namespace", "ocm-[^-]+-([^-]+)-.*")

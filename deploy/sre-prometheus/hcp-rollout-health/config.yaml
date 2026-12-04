@@ -1,0 +1,24 @@
+---
+# Scoped to integration while this is being validated. Widen by adding
+# "staging" and then "production" to the environment values; the rule itself
+# needs no change.
+#
+# FedRAMP is excluded for now. The rule's inputs reach the HyperShift
+# MonitoringStack through the hypershift-cmo-federate ServiceMonitor rather
+# than through deploy/hypershift-kube-state-metrics, so the exclusion is not
+# strictly required the way it is for the hostedcluster metrics -- it is here
+# because that has not been verified on a FedRAMP management cluster, and a
+# rule that records 0 because its inputs are missing is worse than no rule.
+deploymentMode: "SelectorSyncSet"
+selectorSyncSet:
+  matchExpressions:
+  - key: api.openshift.com/environment
+    operator: In
+    values: ["integration"]
+  - key: ext-hypershift.openshift.io/cluster-type
+    operator: In
+    values: ["management-cluster"]
+  - key: api.openshift.com/fedramp
+    operator: NotIn
+    values: ["true"]
+  resourceApplyMode: "Sync"
