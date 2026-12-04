@@ -8,7 +8,11 @@
 #   1. the two federated Prometheus replicas must not double-count,
 #   2. completed Job-owned pods must not hold the series above zero at rest,
 #   3. the hosted cluster id must come out of the namespace, not be left for
-#      the remoteWrite relabeling to fill with the management cluster's id.
+#      the remoteWrite relabeling to fill with the management cluster's id,
+#   4. a healthy control plane must record 0 rather than drop its series, so
+#      that "healthy" and "no telemetry" stay distinguishable,
+#   5. but a namespace with no source telemetry at all must still produce
+#      nothing, so the zero is never fabricated.
 #
 # This is a monitoring.rhobs/v1 rule.
 rule_files:
@@ -47,7 +51,10 @@ tests:
   # featuregate-generator-*. A Succeeded pod is not Ready, so without the
   # `unless on (namespace, pod)` against created_by_kind="Job" the series would
   # sit at 2 forever and never read zero at rest.
-  - name: completed Job-owned pods do not hold the series above zero
+  #
+  # The expected value is a labelled 0, not an absent sample: the namespace is
+  # reporting and is healthy, which must not look like missing telemetry.
+  - name: completed Job-owned pods record zero rather than a positive count
     interval: 1m
     input_series:
       - series: 'kube_pod_status_ready{namespace="ocm-int-abc123-mycluster",pod="olm-collect-profiles-29938344-jdhgq",condition="true",prometheus_replica="prometheus-k8s-0"}'
@@ -61,6 +68,49 @@ tests:
     promql_expr_test:
       - expr: sre:hcp_unhealthy_pods:count
         eval_time: 5m
+        exp_samples:
+          - labels: 'sre:hcp_unhealthy_pods:count{namespace="ocm-int-abc123-mycluster", _id="abc123"}'
+            value: 0
+
+  # A control plane whose pods are all Ready must record 0. Without the
+  # `or ... * 0` baseline the `== 0` comparison filters every series away and
+  # the namespace produces no sample, making a recovered rollout
+  # indistinguishable from a management cluster that stopped reporting.
+  - name: a fully healthy hosted control plane records zero, not nothing
+    interval: 1m
+    input_series:
+      - series: 'kube_pod_status_ready{namespace="ocm-int-abc123-mycluster",pod="kube-apiserver-1",condition="true",prometheus_replica="prometheus-k8s-0"}'
+        values: '1x10'
+      - series: 'kube_pod_status_ready{namespace="ocm-int-abc123-mycluster",pod="kube-apiserver-1",condition="true",prometheus_replica="prometheus-k8s-1"}'
+        values: '1x10'
+      - series: 'kube_pod_status_ready{namespace="ocm-int-abc123-mycluster",pod="etcd-0",condition="true",prometheus_replica="prometheus-k8s-0"}'
+        values: '1x10'
+    promql_expr_test:
+      - expr: sre:hcp_unhealthy_pods:count
+        eval_time: 5m
+        exp_samples:
+          - labels: 'sre:hcp_unhealthy_pods:count{namespace="ocm-int-abc123-mycluster", _id="abc123"}'
+            value: 0
+
+  # The zero must come from real telemetry, never be fabricated. A pod that
+  # stops reporting entirely leaves no series, and the rule must then produce
+  # nothing rather than claim the control plane is healthy.
+  - name: a namespace with no source telemetry produces no sample
+    interval: 1m
+    input_series:
+      # Reports for the first 3 minutes, then the series ends.
+      - series: 'kube_pod_status_ready{namespace="ocm-int-abc123-mycluster",pod="kube-apiserver-1",condition="true",prometheus_replica="prometheus-k8s-0"}'
+        values: '1x3'
+    promql_expr_test:
+      # While it is reporting and healthy: a labelled zero.
+      - expr: sre:hcp_unhealthy_pods:count
+        eval_time: 2m
+        exp_samples:
+          - labels: 'sre:hcp_unhealthy_pods:count{namespace="ocm-int-abc123-mycluster", _id="abc123"}'
+            value: 0
+      # Well after the source series ends (beyond the 5m lookback): nothing.
+      - expr: sre:hcp_unhealthy_pods:count
+        eval_time: 20m
         exp_samples: []
 
   # A ReplicaSet-owned pod is not excluded, and each hosted control plane gets

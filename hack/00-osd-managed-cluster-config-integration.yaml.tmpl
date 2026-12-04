@@ -48302,12 +48302,14 @@ objects:
           interval: 60s
           rules:
           - record: sre:hcp_unhealthy_pods:count
-            expr: "label_replace(\n  count by (namespace) (\n    (max by (namespace,\
-              \ pod) (\n       kube_pod_status_ready{namespace=~\"ocm-.*\", condition=\"\
-              true\"}) == 0)\n    unless on (namespace, pod)\n     max by (namespace,\
-              \ pod) (\n       kube_pod_info{namespace=~\"ocm-.*\", created_by_kind=\"\
-              Job\"})\n  ),\n  \"_id\", \"$1\", \"namespace\", \"ocm-[^-]+-([^-]+)-.*\"\
-              )"
+            expr: "label_replace(\n  (\n    count by (namespace) (\n      (max by\
+              \ (namespace, pod) (\n         kube_pod_status_ready{namespace=~\"ocm-.*\"\
+              , condition=\"true\"}) == 0)\n      unless on (namespace, pod)\n   \
+              \    max by (namespace, pod) (\n         kube_pod_info{namespace=~\"\
+              ocm-.*\", created_by_kind=\"Job\"})\n    )\n    or\n    count by (namespace)\
+              \ (\n      max by (namespace, pod) (\n        kube_pod_status_ready{namespace=~\"\
+              ocm-.*\", condition=\"true\"})\n    ) * 0\n  ),\n  \"_id\", \"$1\",\
+              \ \"namespace\", \"ocm-[^-]+-([^-]+)-.*\")"
 - apiVersion: hive.openshift.io/v1
   kind: SelectorSyncSet
   metadata:

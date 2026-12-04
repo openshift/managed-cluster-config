@@ -31,10 +31,27 @@ spec:
     # phase=Running, while all 19 reported ready=false. kube_pod_status_phase
     # is not federated to this stack in any case.
     #
-    # Job-owned pods are excluded so the series reads a clean 0 at rest. The
-    # only steady-state not-ready pods in a hosted control plane namespace are
-    # the completed olm-collect-profiles-* and featuregate-generator-* pods,
-    # both Job-owned, and a Succeeded pod is not Ready.
+    # Job-owned pods are excluded. The only steady-state not-ready pods in a
+    # hosted control plane namespace are the completed olm-collect-profiles-*
+    # and featuregate-generator-* pods, both Job-owned, and a Succeeded pod is
+    # not Ready. Without this the series would never settle back down.
+    #
+    # The `or ... * 0` baseline is what makes a healthy control plane record 0
+    # rather than disappear. `== 0` is a filtering comparison, so when every
+    # non-Job pod is ready it drops all series and `count by (namespace)` has
+    # nothing left to group -- the namespace produces no sample at all. A
+    # vanished series and a broken metrics pipeline would then look identical,
+    # which is a bad property for a signal whose whole job is to tell you
+    # whether a rollout is progressing. The second branch re-derives the
+    # namespace set from the same source series and multiplies it by zero, so
+    # `or` fills in 0 for namespaces the first branch dropped.
+    #
+    # Note this deliberately does NOT fabricate zeros: the baseline is built
+    # from kube_pod_status_ready itself, so a namespace whose telemetry is
+    # genuinely missing still produces nothing, and absence keeps meaning
+    # "no data" rather than "healthy". `or vector(0)`, which the companion
+    # hostedcluster rules use, cannot be used here -- it yields a single
+    # unlabelled series and cannot produce a per-namespace zero.
     #
     # `max by (namespace, pod)` is load-bearing, not cosmetic. These series are
     # federated from BOTH prometheus-k8s-0 and prometheus-k8s-1 of the
@@ -59,11 +76,18 @@ spec:
         - record: sre:hcp_unhealthy_pods:count
           expr: |-
             label_replace(
-              count by (namespace) (
-                (max by (namespace, pod) (
-                   kube_pod_status_ready{namespace=~"ocm-.*", condition="true"}) == 0)
-                unless on (namespace, pod)
-                 max by (namespace, pod) (
-                   kube_pod_info{namespace=~"ocm-.*", created_by_kind="Job"})
+              (
+                count by (namespace) (
+                  (max by (namespace, pod) (
+                     kube_pod_status_ready{namespace=~"ocm-.*", condition="true"}) == 0)
+                  unless on (namespace, pod)
+                   max by (namespace, pod) (
+                     kube_pod_info{namespace=~"ocm-.*", created_by_kind="Job"})
+                )
+                or
+                count by (namespace) (
+                  max by (namespace, pod) (
+                    kube_pod_status_ready{namespace=~"ocm-.*", condition="true"})
+                ) * 0
               ),
               "_id", "$1", "namespace", "ocm-[^-]+-([^-]+)-.*")
