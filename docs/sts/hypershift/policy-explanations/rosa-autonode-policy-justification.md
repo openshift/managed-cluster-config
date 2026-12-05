@@ -4,6 +4,8 @@
 
 This document provides detailed justification for each permission in the ROSA Karpenter Controller managed policy. ROSA Karpenter Controller is an automatic node provisioning and scaling feature for Red Hat OpenShift Service on AWS (ROSA) clusters, similar to Karpenter functionality but integrated with ROSA's security model and operational patterns.
 
+The AWS-managed [`ROSAKarpenterControllerPolicy`](https://docs.aws.amazon.com/aws-managed-policy/latest/reference/ROSAKarpenterControllerPolicy.html) is defined in MCC at [`openshift_hcp_karpenter_controller_credentials_policy.json`](../../../../resources/sts/hypershift/openshift_hcp_karpenter_controller_credentials_policy.json).
+
 ## Security Model
 
 The ROSA Karpenter Controller policy follows the established ROSA security patterns:
@@ -19,12 +21,15 @@ The ROSA Karpenter Controller policy follows the established ROSA security patte
 
 ### ReadPermissions
 
-**Actions**: `ec2:Describe*`
+**Actions**: The explicitly listed EC2 describe actions
 **Resource**: `*`
 **Justification**: Karpenter Controller requires comprehensive read access to understand the AWS environment for node placement decisions. These read-only operations are essential for:
 - Discovering available instance types and pricing
 - Understanding network topology (VPCs, subnets, security groups)
 - Making informed scaling decisions based on resource availability
+- Looking up custom VPC DHCP domains with `ec2:DescribeDhcpOptions` so the machine approver can match node hostnames to EC2 instances for CSR auto-approval
+- Checking EC2 instance health with `ec2:DescribeInstanceStatus` (Karpenter 1.12 and later)
+- Resolving placement groups with `ec2:DescribePlacementGroups` for future support in `OpenshiftEC2NodeClass`
 
 **Security**: Read operations pose minimal security risk and do not modify infrastructure.
 
@@ -66,10 +71,10 @@ The ROSA Karpenter Controller policy follows the established ROSA security patte
 ### CreateEC2Resources
 
 **Actions**: `ec2:RunInstances`, `ec2:CreateFleet`
-**Resources**: Security groups, subnets, capacity reservations
-**Justification**: Core functionality for launching EC2 instances and creating fleets for automated node provisioning. These resources are prerequisite dependencies for instance creation.
+**Resources**: Security groups, subnets, capacity reservations, placement groups, EBS snapshots
+**Justification**: Launches can reference these existing resources. Placement groups support future placement-group selection in `OpenshiftEC2NodeClass`. EBS snapshots are already supported through `spec.blockDeviceMappings[].ebs.snapshotID`.
 
-**Security**: Limited to specific resource types needed for instance creation. No conditions required as these are prerequisite resources.
+**Security**: The placement-group and snapshot grants only allow launches to reference those resources, not to create or modify them. The existing AMI owner and request-tag conditions on other resources used by the launch still apply.
 
 ### CreateEC2ResourcesWithApprovedAMIs
 
@@ -120,12 +125,12 @@ The ROSA Karpenter Controller policy follows the established ROSA security patte
 
 ### TerminateManagedResources
 
-**Actions**: `ec2:TerminateInstances`, `ec2:DeleteLaunchTemplate`
+**Actions**: `ec2:TerminateInstances`, `ec2:RebootInstances`, `ec2:DeleteLaunchTemplate`
 **Resources**: Instances, launch templates
 **Condition**: `aws:ResourceTag/red-hat-managed: "true"`
-**Justification**: Required for scaling down operations and resource cleanup when demand decreases or nodes become unhealthy.
+**Justification**: Termination and launch template deletion support scale-down and cleanup. `ec2:RebootInstances` lets Karpenter 1.15's alpha Node Auto Repair reboot an unhealthy instance in place when reboot-based repair is enabled.
 
-**Security**: Service boundary enforced through resource tag condition. Only ROSA-managed resources can be terminated.
+**Security**: The existing resource tag condition applies to all three actions. Only EC2 instances tagged `red-hat-managed=true` can be rebooted.
 
 ### PassInstanceRole
 
