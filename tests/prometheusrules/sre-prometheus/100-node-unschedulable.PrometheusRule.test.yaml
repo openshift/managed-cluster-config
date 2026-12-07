@@ -1,0 +1,104 @@
+rule_files:
+  - deploy/sre-prometheus/100-node-unschedulable.PrometheusRule.yaml
+
+evaluation_interval: 1m
+
+tests:
+  - name: worker node unschedulable for longer than 31m
+    interval: 1m
+    input_series:
+      - series: 'kube_node_spec_unschedulable{node="worker-0",job="kube-state-metrics",namespace="openshift-monitoring",pod="kube-state-metrics-abc",instance="10.128.2.5:8443",service="kube-state-metrics",endpoint="https-main",container="kube-rbac-proxy-main"}'
+        values: '1x60'
+      - series: 'kube_node_role{node="worker-0",role="worker",job="kube-state-metrics"}'
+        values: '1x60'
+    alert_rule_test:
+      # The condition is true, but "for: 31m" has not passed yet.
+      - eval_time: 30m
+        alertname: KubeNodeUnschedulableSRE
+        exp_alerts: []
+      - eval_time: 32m
+        alertname: KubeNodeUnschedulableSRE
+        exp_alerts:
+          - exp_labels:
+              severity: Warning
+              namespace: openshift-monitoring
+              send_managed_notification: "true"
+              managed_notification_template: KubeNodeUnschedulableSRE
+            exp_annotations:
+              message: "One or more nodes have been unschedulable for more than an hour."
+
+  - name: worker alert ignores control plane nodes and schedulable nodes
+    interval: 1m
+    input_series:
+      - series: 'kube_node_spec_unschedulable{node="master-0",job="kube-state-metrics",instance="10.128.2.5:8443"}'
+        values: '1x60'
+      - series: 'kube_node_role{node="master-0",role="control-plane",job="kube-state-metrics"}'
+        values: '1x60'
+      - series: 'kube_node_spec_unschedulable{node="worker-1",job="kube-state-metrics",instance="10.128.2.5:8443"}'
+        values: '0x60'
+      - series: 'kube_node_role{node="worker-1",role="worker",job="kube-state-metrics"}'
+        values: '1x60'
+    alert_rule_test:
+      - eval_time: 40m
+        alertname: KubeNodeUnschedulableSRE
+        exp_alerts: []
+
+  - name: worker node that was unschedulable only part of the window does not fire
+    interval: 1m
+    input_series:
+      # Average over 30m stays below 1 until the node was cordoned for the whole window.
+      - series: 'kube_node_spec_unschedulable{node="worker-0",job="kube-state-metrics",instance="10.128.2.5:8443"}'
+        values: '0x10 1x50'
+      - series: 'kube_node_role{node="worker-0",role="worker",job="kube-state-metrics"}'
+        values: '1x60'
+    alert_rule_test:
+      # At 45m a plain "unschedulable == 1" check would already fire (true from
+      # minute 10, plus "for: 31m"). The 30m average reaches 1 at about minute
+      # 41, so the alert is still pending.
+      - eval_time: 45m
+        alertname: KubeNodeUnschedulableSRE
+        exp_alerts: []
+
+  - name: control plane node unschedulable for longer than 60m
+    interval: 1m
+    input_series:
+      - series: 'kube_node_spec_unschedulable{node="infra-0",job="kube-state-metrics",namespace="openshift-monitoring",pod="kube-state-metrics-abc",instance="10.128.2.5:8443",service="kube-state-metrics",endpoint="https-main",container="kube-rbac-proxy-main"}'
+        values: '1x90'
+      - series: 'kube_node_role{node="infra-0",role="infra",job="kube-state-metrics"}'
+        values: '1x90'
+    alert_rule_test:
+      # The condition is true, but "for: 60m" has not passed yet.
+      - eval_time: 59m
+        alertname: ControlPlaneNodeUnschedulableSRE
+        exp_alerts: []
+      - eval_time: 61m
+        alertname: ControlPlaneNodeUnschedulableSRE
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              namespace: openshift-monitoring
+              node: infra-0
+              job: kube-state-metrics
+              pod: kube-state-metrics-abc
+              instance: "10.128.2.5:8443"
+              service: kube-state-metrics
+              endpoint: https-main
+              container: kube-rbac-proxy-main
+            exp_annotations:
+              message: "The managed node infra-0 has been unschedulable for more than an hour."
+
+  - name: control plane alert ignores worker nodes and schedulable nodes
+    interval: 1m
+    input_series:
+      - series: 'kube_node_spec_unschedulable{node="worker-0",job="kube-state-metrics",instance="10.128.2.5:8443"}'
+        values: '1x90'
+      - series: 'kube_node_role{node="worker-0",role="worker",job="kube-state-metrics"}'
+        values: '1x90'
+      - series: 'kube_node_spec_unschedulable{node="master-0",job="kube-state-metrics",instance="10.128.2.5:8443"}'
+        values: '0x90'
+      - series: 'kube_node_role{node="master-0",role="master",job="kube-state-metrics"}'
+        values: '1x90'
+    alert_rule_test:
+      - eval_time: 70m
+        alertname: ControlPlaneNodeUnschedulableSRE
+        exp_alerts: []

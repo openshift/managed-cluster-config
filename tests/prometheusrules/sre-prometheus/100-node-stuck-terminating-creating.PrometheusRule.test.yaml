@@ -1,0 +1,85 @@
+rule_files:
+  - deploy/sre-prometheus/100-node-stuck-terminating-creating.PrometheusRule.yaml
+
+evaluation_interval: 1m
+
+tests:
+  - name: node has both a creating pod and a terminating pod
+    interval: 1m
+    input_series:
+      # Pod "stuck-creating" waits for a container.
+      - series: 'kube_pod_container_status_waiting_reason{job="kube-state-metrics",namespace="openshift-monitoring",pod="stuck-creating",container="app",reason="ContainerCreating"}'
+        values: '1x60'
+      - series: 'kube_pod_info{job="kube-state-metrics",namespace="openshift-monitoring",pod="stuck-creating",node="worker-0"}'
+        values: '1x60'
+      # Pod "stuck-terminating" has a deletion timestamp and is not on a lost node.
+      - series: 'kube_pod_deletion_timestamp{job="kube-state-metrics",namespace="openshift-monitoring",pod="stuck-terminating"}'
+        values: '1700000000x60'
+      - series: 'kube_pod_status_reason{job="kube-state-metrics",namespace="openshift-monitoring",pod="stuck-terminating",reason="NodeLost"}'
+        values: '0x60'
+      - series: 'kube_pod_info{job="kube-state-metrics",namespace="openshift-monitoring",pod="stuck-terminating",node="worker-0"}'
+        values: '1x60'
+    alert_rule_test:
+      - eval_time: 29m
+        alertname: KubeNodeStuckWithCreatingAndTerminatingPodsSRE
+        exp_alerts: []
+      - eval_time: 31m
+        alertname: KubeNodeStuckWithCreatingAndTerminatingPodsSRE
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              namespace: openshift-monitoring
+              maturity: immature
+              source: "https://issues.redhat.com//browse/OSD-14160"
+              node: worker-0
+            exp_annotations:
+              message: The node worker-0 has containers stuck in creating and terminating for more than 30 minutes.
+
+  - name: only creating pods does not fire
+    interval: 1m
+    input_series:
+      - series: 'kube_pod_container_status_waiting_reason{job="kube-state-metrics",namespace="openshift-monitoring",pod="stuck-creating",container="app",reason="ContainerCreating"}'
+        values: '1x60'
+      - series: 'kube_pod_info{job="kube-state-metrics",namespace="openshift-monitoring",pod="stuck-creating",node="worker-0"}'
+        values: '1x60'
+    alert_rule_test:
+      - eval_time: 40m
+        alertname: KubeNodeStuckWithCreatingAndTerminatingPodsSRE
+        exp_alerts: []
+
+  - name: pods in a customer namespace do not fire
+    interval: 1m
+    input_series:
+      - series: 'kube_pod_container_status_waiting_reason{job="kube-state-metrics",namespace="customer-app",pod="stuck-creating",container="app",reason="ContainerCreating"}'
+        values: '1x60'
+      - series: 'kube_pod_info{job="kube-state-metrics",namespace="customer-app",pod="stuck-creating",node="worker-0"}'
+        values: '1x60'
+      - series: 'kube_pod_deletion_timestamp{job="kube-state-metrics",namespace="customer-app",pod="stuck-terminating"}'
+        values: '1700000000x60'
+      - series: 'kube_pod_status_reason{job="kube-state-metrics",namespace="customer-app",pod="stuck-terminating",reason="NodeLost"}'
+        values: '0x60'
+      - series: 'kube_pod_info{job="kube-state-metrics",namespace="customer-app",pod="stuck-terminating",node="worker-0"}'
+        values: '1x60'
+    alert_rule_test:
+      - eval_time: 40m
+        alertname: KubeNodeStuckWithCreatingAndTerminatingPodsSRE
+        exp_alerts: []
+
+  - name: terminating pod on a lost node does not fire
+    interval: 1m
+    input_series:
+      - series: 'kube_pod_container_status_waiting_reason{job="kube-state-metrics",namespace="openshift-monitoring",pod="stuck-creating",container="app",reason="ContainerCreating"}'
+        values: '1x60'
+      - series: 'kube_pod_info{job="kube-state-metrics",namespace="openshift-monitoring",pod="stuck-creating",node="worker-0"}'
+        values: '1x60'
+      - series: 'kube_pod_deletion_timestamp{job="kube-state-metrics",namespace="openshift-monitoring",pod="stuck-terminating"}'
+        values: '1700000000x60'
+      # NodeLost is 1, so the "== 0" filter removes the pod.
+      - series: 'kube_pod_status_reason{job="kube-state-metrics",namespace="openshift-monitoring",pod="stuck-terminating",reason="NodeLost"}'
+        values: '1x60'
+      - series: 'kube_pod_info{job="kube-state-metrics",namespace="openshift-monitoring",pod="stuck-terminating",node="worker-0"}'
+        values: '1x60'
+    alert_rule_test:
+      - eval_time: 40m
+        alertname: KubeNodeStuckWithCreatingAndTerminatingPodsSRE
+        exp_alerts: []

@@ -1,0 +1,40 @@
+rule_files:
+  - deploy/sre-prometheus/100-machine-health-check-unterminated-short-circuit.PrometheusRule.yaml
+
+evaluation_interval: 1m
+
+tests:
+  - name: short circuit stays on for 30m
+    interval: 1m
+    input_series:
+      # The 0 sample is inside the 30m window until 30m.
+      - series: 'mapi_machinehealthcheck_short_circuit{name="worker-mhc",namespace="openshift-machine-api",job="machine-api-controllers",instance="10.0.0.1:8441"}'
+        values: '0 1x60'
+    alert_rule_test:
+      - eval_time: 29m
+        alertname: MachineHealthCheckUnterminatedShortCircuitSRE
+        exp_alerts: []
+      - eval_time: 31m
+        alertname: MachineHealthCheckUnterminatedShortCircuitSRE
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              namespace: openshift-machine-api
+              name: worker-mhc
+              job: machine-api-controllers
+              instance: 10.0.0.1:8441
+            exp_annotations:
+              description: |
+                The number of unhealthy machines has exceeded the `maxUnhealthy` limit
+                for the check, you should check the status of machines in the cluster.
+              summary: machine health check worker-mhc has stayed disabled by short circuit for 30 minutes
+
+  - name: short circuit that recovers does not fire
+    interval: 1m
+    input_series:
+      - series: 'mapi_machinehealthcheck_short_circuit{name="worker-mhc",namespace="openshift-machine-api",job="machine-api-controllers",instance="10.0.0.1:8441"}'
+        values: '1x20 0 1x40'
+    alert_rule_test:
+      - eval_time: 40m
+        alertname: MachineHealthCheckUnterminatedShortCircuitSRE
+        exp_alerts: []

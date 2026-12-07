@@ -1,0 +1,44 @@
+rule_files:
+  - deploy/sre-prometheus/100-sre-haproxydown.PrometheusRule.yaml
+
+evaluation_interval: 1m
+
+tests:
+  - name: default router HAProxy down for longer than 5m
+    interval: 1m
+    input_series:
+      - series: 'haproxy_up{job="router-internal-default",namespace="openshift-ingress",pod="router-default-5d7c9b6f8-abcde",service="router-internal-default",endpoint="metrics",instance="10.128.2.20:1936"}'
+        values: '0x20'
+    alert_rule_test:
+      # The condition is true, but "for: 5m" has not passed yet.
+      - eval_time: 4m
+        alertname: HAProxyDownSRE
+        exp_alerts: []
+      - eval_time: 6m
+        alertname: HAProxyDownSRE
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              namespace: openshift-ingress
+              job: router-internal-default
+              pod: router-default-5d7c9b6f8-abcde
+              service: router-internal-default
+              endpoint: metrics
+              instance: "10.128.2.20:1936"
+            exp_annotations:
+              summary: HAProxy is down
+              description: "This alert fires when metrics report that HAProxy is down."
+              message: "HAProxy metrics are reporting that HAProxy is down on pod openshift-ingress / router-default-5d7c9b6f8-abcde"
+              link: "https://github.com/openshift/ops-sop/blob/master/v4/alerts/HAProxyDown.md"
+
+  - name: HAProxy up or other router does not fire
+    interval: 1m
+    input_series:
+      - series: 'haproxy_up{job="router-internal-default",namespace="openshift-ingress",pod="router-default-5d7c9b6f8-abcde",instance="10.128.2.20:1936"}'
+        values: '1x20'
+      - series: 'haproxy_up{job="router-internal-sharded",namespace="openshift-ingress",pod="router-sharded-7f9d8c5b4-xyz12",instance="10.128.2.21:1936"}'
+        values: '0x20'
+    alert_rule_test:
+      - eval_time: 10m
+        alertname: HAProxyDownSRE
+        exp_alerts: []

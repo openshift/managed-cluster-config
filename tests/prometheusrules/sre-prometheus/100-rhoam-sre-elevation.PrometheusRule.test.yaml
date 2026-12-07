@@ -1,0 +1,40 @@
+rule_files:
+  - deploy/sre-prometheus/100-rhoam-sre-elevation.PrometheusRule.yaml
+
+evaluation_interval: 5m
+
+tests:
+  - name: RHOAM SRE in the cluster-admin group for longer than 130m
+    interval: 5m
+    input_series:
+      - series: 'openshift_group_user_account{group="rhoam-sre-cluster-admins",user="alice",job="group-metrics",instance="10.128.0.5:8080"}'
+        values: '1x40'
+    alert_rule_test:
+      # The condition is true, but "for: 130m" has not passed yet.
+      - eval_time: 125m
+        alertname: ElevatingClusterAdminRHOAMSRE
+        exp_alerts: []
+      - eval_time: 135m
+        alertname: ElevatingClusterAdminRHOAMSRE
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              namespace: redhat-rhoam
+              group: rhoam-sre-cluster-admins
+              user: alice
+              job: group-metrics
+              instance: "10.128.0.5:8080"
+            exp_annotations:
+              message: 'RHOAM SRE "alice" elevated to cluster-admin(rhoam-sre-cluster-admins) more than 2 hours.'
+
+  - name: other groups and zero values do not fire
+    interval: 5m
+    input_series:
+      - series: 'openshift_group_user_account{group="dedicated-admins",user="bob",job="group-metrics",instance="10.128.0.5:8080"}'
+        values: '1x40'
+      - series: 'openshift_group_user_account{group="rhoam-sre-cluster-admins",user="carol",job="group-metrics",instance="10.128.0.5:8080"}'
+        values: '0x40'
+    alert_rule_test:
+      - eval_time: 140m
+        alertname: ElevatingClusterAdminRHOAMSRE
+        exp_alerts: []

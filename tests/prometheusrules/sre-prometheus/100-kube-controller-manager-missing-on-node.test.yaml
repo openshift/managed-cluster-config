@@ -1,0 +1,62 @@
+rule_files:
+  - deploy/sre-prometheus/100-kube-controller-manager-missing-on-node.yaml
+
+evaluation_interval: 1m
+
+tests:
+  - name: kube-controller-manager pod is missing on one control plane node
+    interval: 1m
+    input_series:
+      # cluster:master_nodes is a platform recording rule, so it is an input.
+      - series: 'cluster:master_nodes{node="master-0"}'
+        values: '1x100'
+      - series: 'cluster:master_nodes{node="master-1"}'
+        values: '1x100'
+      - series: 'kube_pod_info{namespace="openshift-kube-controller-manager",pod="kube-controller-manager-master-0",node="master-0",job="kube-state-metrics"}'
+        values: '1x100'
+      # Only a guard pod runs on master-1, and guard pods are ignored.
+      - series: 'kube_pod_info{namespace="openshift-kube-controller-manager",pod="kube-controller-manager-guard-master-1",node="master-1",job="kube-state-metrics"}'
+        values: '1x100'
+    alert_rule_test:
+      - eval_time: 59m
+        alertname: KubeControllerManagerMissingOnNode60Minutes
+        exp_alerts: []
+      - eval_time: 61m
+        alertname: KubeControllerManagerMissingOnNode60Minutes
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              source: "https://issues.redhat.com/browse/OSD-13647"
+              link: "https://github.com/openshift/ops-sop/blob/master/v4/alerts/StaticPodMissing.md"
+              namespace: openshift-kube-controller-manager
+              node: master-1
+            exp_annotations:
+              message: Static pod kube-controller-manager is not running on node master-1 for 60 minutes.
+
+  - name: pod running on every control plane node does not fire
+    interval: 1m
+    input_series:
+      - series: 'cluster:master_nodes{node="master-0"}'
+        values: '1x100'
+      - series: 'cluster:master_nodes{node="master-1"}'
+        values: '1x100'
+      - series: 'kube_pod_info{namespace="openshift-kube-controller-manager",pod="kube-controller-manager-master-0",node="master-0",job="kube-state-metrics"}'
+        values: '1x100'
+      - series: 'kube_pod_info{namespace="openshift-kube-controller-manager",pod="kube-controller-manager-master-1",node="master-1",job="kube-state-metrics"}'
+        values: '1x100'
+    alert_rule_test:
+      - eval_time: 90m
+        alertname: KubeControllerManagerMissingOnNode60Minutes
+        exp_alerts: []
+
+  - name: pod recovers before 60m
+    interval: 1m
+    input_series:
+      - series: 'cluster:master_nodes{node="master-0"}'
+        values: '1x100'
+      - series: 'kube_pod_info{namespace="openshift-kube-controller-manager",pod="kube-controller-manager-master-0",node="master-0",job="kube-state-metrics"}'
+        values: '_x40 1x60'
+    alert_rule_test:
+      - eval_time: 80m
+        alertname: KubeControllerManagerMissingOnNode60Minutes
+        exp_alerts: []

@@ -1,0 +1,51 @@
+rule_files:
+  - deploy/sre-prometheus/100-pending-csr.PrometheusRule.yaml
+
+evaluation_interval: 1m
+
+tests:
+  - name: more than one pending CSR for longer than 15m
+    interval: 1m
+    input_series:
+      - series: 'mapi_current_pending_csr{job="machine-api-controllers",namespace="openshift-machine-api",service="machine-api-controllers",endpoint="machine-mtrc"}'
+        values: '2x40'
+    alert_rule_test:
+      # The condition is true, but "for: 15m" has not passed yet.
+      - eval_time: 14m
+        alertname: CSRPendingLongDurationSRE
+        exp_alerts: []
+      - eval_time: 16m
+        alertname: CSRPendingLongDurationSRE
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              namespace: openshift-monitoring
+            exp_annotations:
+              message: "MAPI CSR requests have been pending for more then 15 minutes. This can indicate that orphaned VMs are being created and requires immeditate remediation."
+
+  - name: pending CSRs from several series are summed
+    interval: 1m
+    input_series:
+      - series: 'mapi_current_pending_csr{job="machine-api-controllers",pod="machine-api-controllers-a"}'
+        values: '1x40'
+      - series: 'mapi_current_pending_csr{job="machine-api-controllers",pod="machine-api-controllers-b"}'
+        values: '1x40'
+    alert_rule_test:
+      - eval_time: 16m
+        alertname: CSRPendingLongDurationSRE
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              namespace: openshift-monitoring
+            exp_annotations:
+              message: "MAPI CSR requests have been pending for more then 15 minutes. This can indicate that orphaned VMs are being created and requires immeditate remediation."
+
+  - name: exactly one pending CSR does not fire
+    interval: 1m
+    input_series:
+      - series: 'mapi_current_pending_csr{job="machine-api-controllers",namespace="openshift-machine-api"}'
+        values: '1x40'
+    alert_rule_test:
+      - eval_time: 20m
+        alertname: CSRPendingLongDurationSRE
+        exp_alerts: []

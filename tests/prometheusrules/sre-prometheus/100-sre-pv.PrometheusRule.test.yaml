@@ -1,0 +1,197 @@
+rule_files:
+  - deploy/sre-prometheus/100-sre-pv.PrometheusRule.yaml
+
+evaluation_interval: 1m
+
+tests:
+  - name: customer volume nearly full
+    interval: 1m
+    input_series:
+      - series: 'kubelet_volume_stats_available_bytes{job="kubelet",namespace="customer-app",persistentvolumeclaim="data",instance="10.0.0.1:10250"}'
+        values: '2x30'
+      - series: 'kubelet_volume_stats_capacity_bytes{job="kubelet",namespace="customer-app",persistentvolumeclaim="data",instance="10.0.0.1:10250"}'
+        values: '100x30'
+    alert_rule_test:
+      - eval_time: 10m
+        alertname: KubePersistentVolumeUsageCriticalCustomer
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              namespace: customer-app
+              job: kubelet
+              persistentvolumeclaim: data
+              instance: 10.0.0.1:10250
+            exp_annotations:
+              message: "The customer PersistentVolume claimed by data in Namespace customer-app is only 2.00% free."
+
+  - name: customer volume at 3 percent or in other namespaces does not fire usage alert
+    interval: 1m
+    input_series:
+      - series: 'kubelet_volume_stats_available_bytes{job="kubelet",namespace="customer-app",persistentvolumeclaim="data",instance="10.0.0.1:10250"}'
+        values: '3x30'
+      - series: 'kubelet_volume_stats_capacity_bytes{job="kubelet",namespace="customer-app",persistentvolumeclaim="data",instance="10.0.0.1:10250"}'
+        values: '100x30'
+      - series: 'kubelet_volume_stats_available_bytes{job="kubelet",namespace="openshift-etcd",persistentvolumeclaim="pvc0",instance="10.0.0.1:10250"}'
+        values: '2x30'
+      - series: 'kubelet_volume_stats_capacity_bytes{job="kubelet",namespace="openshift-etcd",persistentvolumeclaim="pvc0",instance="10.0.0.1:10250"}'
+        values: '100x30'
+      - series: 'kubelet_volume_stats_available_bytes{job="kubelet",namespace="kube-system",persistentvolumeclaim="pvc1",instance="10.0.0.1:10250"}'
+        values: '2x30'
+      - series: 'kubelet_volume_stats_capacity_bytes{job="kubelet",namespace="kube-system",persistentvolumeclaim="pvc1",instance="10.0.0.1:10250"}'
+        values: '100x30'
+      - series: 'kubelet_volume_stats_available_bytes{job="kubelet",namespace="default",persistentvolumeclaim="pvc2",instance="10.0.0.1:10250"}'
+        values: '2x30'
+      - series: 'kubelet_volume_stats_capacity_bytes{job="kubelet",namespace="default",persistentvolumeclaim="pvc2",instance="10.0.0.1:10250"}'
+        values: '100x30'
+      - series: 'kubelet_volume_stats_available_bytes{job="kubelet",namespace="redhat-foo",persistentvolumeclaim="pvc3",instance="10.0.0.1:10250"}'
+        values: '2x30'
+      - series: 'kubelet_volume_stats_capacity_bytes{job="kubelet",namespace="redhat-foo",persistentvolumeclaim="pvc3",instance="10.0.0.1:10250"}'
+        values: '100x30'
+    alert_rule_test:
+      - eval_time: 10m
+        alertname: KubePersistentVolumeUsageCriticalCustomer
+        exp_alerts: []
+
+  - name: customer volume filling up within four days
+    interval: 1m
+    input_series:
+      - series: 'kubelet_volume_stats_available_bytes{job="kubelet",namespace="customer-app",persistentvolumeclaim="data",instance="10.0.0.1:10250"}'
+        values: '150-1x100'
+      - series: 'kubelet_volume_stats_capacity_bytes{job="kubelet",namespace="customer-app",persistentvolumeclaim="data",instance="10.0.0.1:10250"}'
+        values: '1000x100'
+    alert_rule_test:
+      # The rule has no "for". predict_linear needs two samples, so t=0 has nothing.
+      - eval_time: 0m
+        alertname: KubePersistentVolumeFullInFourDaysCustomer
+        exp_alerts: []
+      - eval_time: 50m
+        alertname: KubePersistentVolumeFullInFourDaysCustomer
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              namespace: customer-app
+              job: kubelet
+              persistentvolumeclaim: data
+              instance: 10.0.0.1:10250
+            exp_annotations:
+              message: "Based on recent sampling, the customer PersistentVolume claimed by data in Namespace customer-app is expected to fill up within four days. Currently 10.00% is available."
+
+  - name: customer stable volume and other namespaces do not fire four day alert
+    interval: 1m
+    input_series:
+      - series: 'kubelet_volume_stats_available_bytes{job="kubelet",namespace="customer-app",persistentvolumeclaim="data",instance="10.0.0.1:10250"}'
+        values: '100x100'
+      - series: 'kubelet_volume_stats_capacity_bytes{job="kubelet",namespace="customer-app",persistentvolumeclaim="data",instance="10.0.0.1:10250"}'
+        values: '1000x100'
+      - series: 'kubelet_volume_stats_available_bytes{job="kubelet",namespace="openshift-etcd",persistentvolumeclaim="pvc0",instance="10.0.0.1:10250"}'
+        values: '150-1x100'
+      - series: 'kubelet_volume_stats_capacity_bytes{job="kubelet",namespace="openshift-etcd",persistentvolumeclaim="pvc0",instance="10.0.0.1:10250"}'
+        values: '1000x100'
+      - series: 'kubelet_volume_stats_available_bytes{job="kubelet",namespace="kube-system",persistentvolumeclaim="pvc1",instance="10.0.0.1:10250"}'
+        values: '150-1x100'
+      - series: 'kubelet_volume_stats_capacity_bytes{job="kubelet",namespace="kube-system",persistentvolumeclaim="pvc1",instance="10.0.0.1:10250"}'
+        values: '1000x100'
+      - series: 'kubelet_volume_stats_available_bytes{job="kubelet",namespace="default",persistentvolumeclaim="pvc2",instance="10.0.0.1:10250"}'
+        values: '150-1x100'
+      - series: 'kubelet_volume_stats_capacity_bytes{job="kubelet",namespace="default",persistentvolumeclaim="pvc2",instance="10.0.0.1:10250"}'
+        values: '1000x100'
+      - series: 'kubelet_volume_stats_available_bytes{job="kubelet",namespace="redhat-foo",persistentvolumeclaim="pvc3",instance="10.0.0.1:10250"}'
+        values: '150-1x100'
+      - series: 'kubelet_volume_stats_capacity_bytes{job="kubelet",namespace="redhat-foo",persistentvolumeclaim="pvc3",instance="10.0.0.1:10250"}'
+        values: '1000x100'
+    alert_rule_test:
+      - eval_time: 50m
+        alertname: KubePersistentVolumeFullInFourDaysCustomer
+        exp_alerts: []
+
+  - name: layered product volume nearly full
+    interval: 1m
+    input_series:
+      - series: 'kubelet_volume_stats_available_bytes{job="kubelet",namespace="redhat-foo",persistentvolumeclaim="data",instance="10.0.0.1:10250"}'
+        values: '2x30'
+      - series: 'kubelet_volume_stats_capacity_bytes{job="kubelet",namespace="redhat-foo",persistentvolumeclaim="data",instance="10.0.0.1:10250"}'
+        values: '100x30'
+    alert_rule_test:
+      - eval_time: 10m
+        alertname: KubePersistentVolumeUsageCriticalLayeredProduct
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              namespace: redhat-foo
+              job: kubelet
+              persistentvolumeclaim: data
+              instance: 10.0.0.1:10250
+            exp_annotations:
+              message: "The customer PersistentVolume claimed by data in Namespace redhat-foo is only 2.00% free."
+
+  - name: layered product volume at 3 percent or in other namespaces does not fire usage alert
+    interval: 1m
+    input_series:
+      - series: 'kubelet_volume_stats_available_bytes{job="kubelet",namespace="redhat-foo",persistentvolumeclaim="data",instance="10.0.0.1:10250"}'
+        values: '3x30'
+      - series: 'kubelet_volume_stats_capacity_bytes{job="kubelet",namespace="redhat-foo",persistentvolumeclaim="data",instance="10.0.0.1:10250"}'
+        values: '100x30'
+      - series: 'kubelet_volume_stats_available_bytes{job="kubelet",namespace="customer-app",persistentvolumeclaim="pvc0",instance="10.0.0.1:10250"}'
+        values: '2x30'
+      - series: 'kubelet_volume_stats_capacity_bytes{job="kubelet",namespace="customer-app",persistentvolumeclaim="pvc0",instance="10.0.0.1:10250"}'
+        values: '100x30'
+      - series: 'kubelet_volume_stats_available_bytes{job="kubelet",namespace="redhat-rhmi-bar",persistentvolumeclaim="pvc1",instance="10.0.0.1:10250"}'
+        values: '2x30'
+      - series: 'kubelet_volume_stats_capacity_bytes{job="kubelet",namespace="redhat-rhmi-bar",persistentvolumeclaim="pvc1",instance="10.0.0.1:10250"}'
+        values: '100x30'
+      - series: 'kubelet_volume_stats_available_bytes{job="kubelet",namespace="openshift-etcd",persistentvolumeclaim="pvc2",instance="10.0.0.1:10250"}'
+        values: '2x30'
+      - series: 'kubelet_volume_stats_capacity_bytes{job="kubelet",namespace="openshift-etcd",persistentvolumeclaim="pvc2",instance="10.0.0.1:10250"}'
+        values: '100x30'
+    alert_rule_test:
+      - eval_time: 10m
+        alertname: KubePersistentVolumeUsageCriticalLayeredProduct
+        exp_alerts: []
+
+  - name: layered product volume filling up within four days
+    interval: 1m
+    input_series:
+      - series: 'kubelet_volume_stats_available_bytes{job="kubelet",namespace="redhat-foo",persistentvolumeclaim="data",instance="10.0.0.1:10250"}'
+        values: '150-1x100'
+      - series: 'kubelet_volume_stats_capacity_bytes{job="kubelet",namespace="redhat-foo",persistentvolumeclaim="data",instance="10.0.0.1:10250"}'
+        values: '1000x100'
+    alert_rule_test:
+      # The rule has no "for". predict_linear needs two samples, so t=0 has nothing.
+      - eval_time: 0m
+        alertname: KubePersistentVolumeFullInFourDaysLayeredProduct
+        exp_alerts: []
+      - eval_time: 50m
+        alertname: KubePersistentVolumeFullInFourDaysLayeredProduct
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              namespace: redhat-foo
+              job: kubelet
+              persistentvolumeclaim: data
+              instance: 10.0.0.1:10250
+            exp_annotations:
+              message: "Based on recent sampling, the customer PersistentVolume claimed by data in Namespace redhat-foo is expected to fill up within four days. Currently 10.00% is available."
+
+  - name: layered product stable volume and other namespaces do not fire four day alert
+    interval: 1m
+    input_series:
+      - series: 'kubelet_volume_stats_available_bytes{job="kubelet",namespace="redhat-foo",persistentvolumeclaim="data",instance="10.0.0.1:10250"}'
+        values: '100x100'
+      - series: 'kubelet_volume_stats_capacity_bytes{job="kubelet",namespace="redhat-foo",persistentvolumeclaim="data",instance="10.0.0.1:10250"}'
+        values: '1000x100'
+      - series: 'kubelet_volume_stats_available_bytes{job="kubelet",namespace="customer-app",persistentvolumeclaim="pvc0",instance="10.0.0.1:10250"}'
+        values: '150-1x100'
+      - series: 'kubelet_volume_stats_capacity_bytes{job="kubelet",namespace="customer-app",persistentvolumeclaim="pvc0",instance="10.0.0.1:10250"}'
+        values: '1000x100'
+      - series: 'kubelet_volume_stats_available_bytes{job="kubelet",namespace="redhat-rhmi-bar",persistentvolumeclaim="pvc1",instance="10.0.0.1:10250"}'
+        values: '150-1x100'
+      - series: 'kubelet_volume_stats_capacity_bytes{job="kubelet",namespace="redhat-rhmi-bar",persistentvolumeclaim="pvc1",instance="10.0.0.1:10250"}'
+        values: '1000x100'
+      - series: 'kubelet_volume_stats_available_bytes{job="kubelet",namespace="openshift-etcd",persistentvolumeclaim="pvc2",instance="10.0.0.1:10250"}'
+        values: '150-1x100'
+      - series: 'kubelet_volume_stats_capacity_bytes{job="kubelet",namespace="openshift-etcd",persistentvolumeclaim="pvc2",instance="10.0.0.1:10250"}'
+        values: '1000x100'
+    alert_rule_test:
+      - eval_time: 50m
+        alertname: KubePersistentVolumeFullInFourDaysLayeredProduct
+        exp_alerts: []

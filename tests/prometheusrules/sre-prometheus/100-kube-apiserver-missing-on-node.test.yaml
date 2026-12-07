@@ -1,0 +1,72 @@
+rule_files:
+  - deploy/sre-prometheus/100-kube-apiserver-missing-on-node.yaml
+
+evaluation_interval: 1m
+
+tests:
+  - name: master node without a kube-apiserver pod for 60m
+    interval: 1m
+    input_series:
+      # cluster:master_nodes is a platform recording rule.
+      - series: 'cluster:master_nodes{node="master-0"}'
+        values: '1x80'
+      - series: 'cluster:master_nodes{node="master-1"}'
+        values: '1x80'
+      - series: 'kube_pod_info{namespace="openshift-kube-apiserver",pod="kube-apiserver-master-0",node="master-0"}'
+        values: '1x80'
+      # master-1 only has a guard pod, which is ignored.
+      - series: 'kube_pod_info{namespace="openshift-kube-apiserver",pod="kube-apiserver-guard-master-1",node="master-1"}'
+        values: '1x80'
+    alert_rule_test:
+      - eval_time: 59m
+        alertname: KubeAPIServerMissingOnNode60Minutes
+        exp_alerts: []
+      - eval_time: 61m
+        alertname: KubeAPIServerMissingOnNode60Minutes
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              maturity: immature
+              source: https://issues.redhat.com/browse/OSD-13647
+              link: https://github.com/openshift/ops-sop/blob/master/v4/alerts/StaticPodMissing.md
+              namespace: openshift-kube-apiserver
+              node: master-1
+            exp_annotations:
+              message: Static pod kube-apiserver is not running on node master-1 for 60 minutes.
+
+  - name: every master node has a kube-apiserver pod
+    interval: 1m
+    input_series:
+      - series: 'cluster:master_nodes{node="master-0"}'
+        values: '1x80'
+      - series: 'kube_pod_info{namespace="openshift-kube-apiserver",pod="kube-apiserver-master-0",node="master-0"}'
+        values: '1x80'
+      - series: 'cluster:master_nodes{node="master-1"}'
+        values: '1x80'
+      - series: 'kube_pod_info{namespace="openshift-kube-apiserver",pod="kube-apiserver-master-1",node="master-1"}'
+        values: '1x80'
+    alert_rule_test:
+      - eval_time: 70m
+        alertname: KubeAPIServerMissingOnNode60Minutes
+        exp_alerts: []
+
+  - name: pod in another namespace does not satisfy the node
+    interval: 1m
+    input_series:
+      - series: 'cluster:master_nodes{node="master-0"}'
+        values: '1x80'
+      - series: 'kube_pod_info{namespace="other",pod="kube-apiserver-master-0",node="master-0"}'
+        values: '1x80'
+    alert_rule_test:
+      - eval_time: 70m
+        alertname: KubeAPIServerMissingOnNode60Minutes
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              maturity: immature
+              source: https://issues.redhat.com/browse/OSD-13647
+              link: https://github.com/openshift/ops-sop/blob/master/v4/alerts/StaticPodMissing.md
+              namespace: openshift-kube-apiserver
+              node: master-0
+            exp_annotations:
+              message: Static pod kube-apiserver is not running on node master-0 for 60 minutes.

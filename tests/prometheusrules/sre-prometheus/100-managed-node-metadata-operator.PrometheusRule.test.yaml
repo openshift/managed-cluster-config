@@ -1,0 +1,45 @@
+rule_files:
+  - deploy/sre-prometheus/100-managed-node-metadata-operator.PrometheusRule.yaml
+
+evaluation_interval: 1m
+
+tests:
+  - name: reconcile errors keep increasing for 15m
+    interval: 1m
+    input_series:
+      - series: 'controller_runtime_reconcile_total{controller="machineset_controller",service="managed-node-metadata-operator-metrics-service",result="error",namespace="openshift-managed-node-metadata-operator",name="mnmo"}'
+        values: '0+1x60'
+    alert_rule_test:
+      # The alert is pending from about 1m, so "for" ends at about 16m.
+      - eval_time: 14m
+        alertname: MNMOTooManyReconcileErrors15MinSRE
+        exp_alerts: []
+      - eval_time: 18m
+        alertname: MNMOTooManyReconcileErrors15MinSRE
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              namespace: openshift-managed-node-metadata-operator
+              maturity: immature
+              source: https://issues.redhat.com//browse/OSD-9911
+              controller: machineset_controller
+              service: managed-node-metadata-operator-metrics-service
+              result: error
+              name: mnmo
+            exp_annotations:
+              message: Reconciliations of the MNMO operator ( mnmo ) have failed in the past 15 minutes.
+              link: https://github.com/openshift/ops-sop/blob/master/v4/alerts/MNMOTooManyReconcileFailures.md
+
+  - name: successes, other controllers and a flat error counter do not fire
+    interval: 1m
+    input_series:
+      - series: 'controller_runtime_reconcile_total{controller="machineset_controller",service="managed-node-metadata-operator-metrics-service",result="success",namespace="openshift-managed-node-metadata-operator",name="mnmo"}'
+        values: '0+1x60'
+      - series: 'controller_runtime_reconcile_total{controller="other_controller",service="managed-node-metadata-operator-metrics-service",result="error",namespace="openshift-managed-node-metadata-operator",name="mnmo"}'
+        values: '0+1x60'
+      - series: 'controller_runtime_reconcile_total{controller="machineset_controller",service="managed-node-metadata-operator-metrics-service",result="error",namespace="openshift-managed-node-metadata-operator",name="flat"}'
+        values: '5x60'
+    alert_rule_test:
+      - eval_time: 40m
+        alertname: MNMOTooManyReconcileErrors15MinSRE
+        exp_alerts: []

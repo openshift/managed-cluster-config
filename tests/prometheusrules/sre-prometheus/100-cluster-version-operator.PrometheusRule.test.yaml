@@ -1,0 +1,68 @@
+rule_files:
+  - deploy/sre-prometheus/100-cluster-version-operator.PrometheusRule.yaml
+
+evaluation_interval: 10m
+
+tests:
+  - name: operator degraded for 2d
+    interval: 10m
+    input_series:
+      - series: 'cluster_operator_conditions{job="cluster-version-operator",namespace="openshift-cluster-version",name="authentication",condition="Degraded",reason="OAuthServerDeploymentDegraded",instance="10.0.0.1:9099"}'
+        values: '1x400'
+      - series: 'cluster_operator_up{job="cluster-version-operator",namespace="openshift-cluster-version",name="authentication",instance="10.0.0.1:9099"}'
+        values: '1x400'
+    alert_rule_test:
+      # 2d is 2880m; the condition is true from 0m.
+      - eval_time: 2870m
+        alertname: ClusterOperatorDegradedSRE
+        exp_alerts: []
+      - eval_time: 2890m
+        alertname: ClusterOperatorDegradedSRE
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              namespace: openshift-monitoring
+              name: authentication
+              reason: OAuthServerDeploymentDegraded
+              link: https://github.com/openshift/ops-sop/blob/master/v4/alerts/ClusterOperatorDegraded.md
+            exp_annotations:
+              summary: Cluster operator has been degraded for 2 days.
+              description: "The authentication operator is degraded because OAuthServerDeploymentDegraded, and the components it manages may have reduced quality of service. Cluster upgrades may not complete. For more information refer to 'oc get -o yaml clusteroperator authentication' ."
+
+  - name: version operator failing for 2d
+    interval: 10m
+    input_series:
+      - series: 'cluster_operator_conditions{job="cluster-version-operator",namespace="openshift-cluster-version",name="version",condition="Failing",reason="ClusterOperatorNotAvailable",instance="10.0.0.1:9099"}'
+        values: '1x400'
+      - series: 'cluster_operator_conditions{job="cluster-version-operator",namespace="openshift-cluster-version",name="version",condition="Degraded",reason="Foo",instance="10.0.0.1:9099"}'
+        values: '1x400'
+    alert_rule_test:
+      - eval_time: 2890m
+        alertname: ClusterOperatorDegradedSRE
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              namespace: openshift-monitoring
+              name: version
+              reason: ClusterOperatorNotAvailable
+              link: https://github.com/openshift/ops-sop/blob/master/v4/alerts/ClusterOperatorDegraded.md
+            exp_annotations:
+              summary: Cluster operator has been degraded for 2 days.
+              description: "The version operator is degraded because ClusterOperatorNotAvailable, and the components it manages may have reduced quality of service. Cluster upgrades may not complete. For more information refer to 'oc get -o yaml clusteroperator version' ."
+
+  - name: operator not degraded does not fire
+    interval: 10m
+    input_series:
+      - series: 'cluster_operator_conditions{job="cluster-version-operator",namespace="openshift-cluster-version",name="authentication",condition="Degraded",reason="AsExpected",instance="10.0.0.1:9099"}'
+        values: '0x400'
+      - series: 'cluster_operator_up{job="cluster-version-operator",namespace="openshift-cluster-version",name="authentication",instance="10.0.0.1:9099"}'
+        values: '1x400'
+      # Other conditions and other jobs are ignored.
+      - series: 'cluster_operator_conditions{job="cluster-version-operator",namespace="openshift-cluster-version",name="dns",condition="Available",reason="AsExpected",instance="10.0.0.1:9099"}'
+        values: '1x400'
+      - series: 'cluster_operator_conditions{job="other",namespace="openshift-cluster-version",name="dns",condition="Degraded",reason="X",instance="10.0.0.1:9099"}'
+        values: '1x400'
+    alert_rule_test:
+      - eval_time: 2890m
+        alertname: ClusterOperatorDegradedSRE
+        exp_alerts: []

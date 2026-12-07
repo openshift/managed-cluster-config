@@ -1,0 +1,30 @@
+rule_files:
+  - deploy/sre-prometheus/100-elasticsearch-jobs.PrometheusRule.yaml
+
+evaluation_interval: 1m
+
+# The expression is "kube_job_failed > 1". kube-state-metrics emits
+# kube_job_failed as a 0/1 gauge for each Job and condition, so the alert
+# cannot fire. There is no firing case here, and the alert stays in
+# exceptions.yaml until the rule is fixed.
+tests:
+  - name: a failed job in openshift-logging does not fire
+    interval: 1m
+    input_series:
+      # 1 is the highest value the exporter emits.
+      - series: 'kube_job_failed{job="kube-state-metrics",namespace="openshift-logging",job_name="elasticsearch-delete-app",condition="true",instance="ksm:8443"}'
+        values: '1x30'
+    alert_rule_test:
+      - eval_time: 20m
+        alertname: ElasticsearchJobFailedSRE
+        exp_alerts: []
+
+  - name: a job that has not failed does not fire
+    interval: 1m
+    input_series:
+      - series: 'kube_job_failed{job="kube-state-metrics",namespace="openshift-logging",job_name="elasticsearch-delete-app",condition="true",instance="ksm:8443"}'
+        values: '0x30'
+    alert_rule_test:
+      - eval_time: 20m
+        alertname: ElasticsearchJobFailedSRE
+        exp_alerts: []

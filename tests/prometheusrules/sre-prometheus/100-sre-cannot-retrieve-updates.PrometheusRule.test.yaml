@@ -1,0 +1,66 @@
+rule_files:
+  - deploy/sre-prometheus/100-sre-cannot-retrieve-updates.PrometheusRule.yaml
+
+evaluation_interval: 1m
+
+tests:
+  - name: cluster version operator has not retrieved updates for more than 1h
+    interval: 1m
+    input_series:
+      # The last retrieval was at time 0, so the age is the eval time.
+      - series: 'cluster_version_operator_update_retrieval_timestamp_seconds{instance="10.0.0.1:9099",job="cluster-version-operator",namespace="openshift-cluster-version",pod="cluster-version-operator-abc",service="cluster-version-operator",endpoint="metrics"}'
+        values: '0x200'
+      - series: 'cluster_operator_conditions{name="version",condition="RetrievedUpdates",reason="RemoteFailed",endpoint="metrics",instance="10.0.0.1:9099",job="cluster-version-operator",namespace="openshift-cluster-version",pod="cluster-version-operator-abc",service="cluster-version-operator"}'
+        values: '0x200'
+      - series: 'cluster_version{version="4.14.5",type="current",instance="10.0.0.1:9099",job="cluster-version-operator",namespace="openshift-cluster-version",pod="cluster-version-operator-abc",service="cluster-version-operator"}'
+        values: '1x200'
+      - series: 'console_url{url="https://console-openshift-console.apps.example.com"}'
+        values: '1x200'
+    alert_rule_test:
+      # Condition is true from 60m. "for: 2h" has not passed at 179m.
+      - eval_time: 179m
+        alertname: CannotRetrieveUpdatesSRE
+        exp_alerts: []
+      - eval_time: 181m
+        alertname: CannotRetrieveUpdatesSRE
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              namespace: openshift-cluster-version
+              instance: "10.0.0.1:9099"
+              job: cluster-version-operator
+              pod: cluster-version-operator-abc
+              service: cluster-version-operator
+              endpoint: metrics
+            exp_annotations:
+              summary: Cluster version operator has not retrieved updates.
+              description: "Failure to retrieve updates means that cluster administrators will need to monitor for available updates on their own or risk falling behind on security or other bugfixes. If the failure is expected, you can clear spec.channel in the ClusterVersion object to tell the cluster-version operator to not retrieve updates. Cluster version operator has not retrieved updates in 3h 1m 0s. Failure reason RemoteFailed .  For more information refer to https://console-openshift-console.apps.example.com/settings/cluster/."
+
+  - name: filtered out cases do not fire
+    interval: 1m
+    input_series:
+      # Retrieved less than 1h ago (timestamp follows the clock, age 0).
+      - series: 'cluster_version_operator_update_retrieval_timestamp_seconds{instance="10.0.0.1:9099",job="cluster-version-operator",namespace="openshift-cluster-version",pod="cvo-recent",service="cluster-version-operator",endpoint="metrics"}'
+        values: '0+60x200'
+      - series: 'cluster_operator_conditions{name="version",condition="RetrievedUpdates",reason="RemoteFailed",endpoint="metrics",instance="10.0.0.1:9099",job="cluster-version-operator",namespace="openshift-cluster-version",pod="cvo-recent",service="cluster-version-operator"}'
+        values: '0x200'
+      - series: 'cluster_version{version="4.14.5",instance="10.0.0.1:9099",job="cluster-version-operator",namespace="openshift-cluster-version",pod="cvo-recent",service="cluster-version-operator"}'
+        values: '1x200'
+      # Old timestamp, but the reason is NoChannel.
+      - series: 'cluster_version_operator_update_retrieval_timestamp_seconds{instance="10.0.0.2:9099",job="cluster-version-operator",namespace="openshift-cluster-version",pod="cvo-nochannel",service="cluster-version-operator",endpoint="metrics"}'
+        values: '0x200'
+      - series: 'cluster_operator_conditions{name="version",condition="RetrievedUpdates",reason="NoChannel",endpoint="metrics",instance="10.0.0.2:9099",job="cluster-version-operator",namespace="openshift-cluster-version",pod="cvo-nochannel",service="cluster-version-operator"}'
+        values: '0x200'
+      - series: 'cluster_version{version="4.14.5",instance="10.0.0.2:9099",job="cluster-version-operator",namespace="openshift-cluster-version",pod="cvo-nochannel",service="cluster-version-operator"}'
+        values: '1x200'
+      # Old timestamp, but the version is excluded.
+      - series: 'cluster_version_operator_update_retrieval_timestamp_seconds{instance="10.0.0.3:9099",job="cluster-version-operator",namespace="openshift-cluster-version",pod="cvo-excluded",service="cluster-version-operator",endpoint="metrics"}'
+        values: '0x200'
+      - series: 'cluster_operator_conditions{name="version",condition="RetrievedUpdates",reason="RemoteFailed",endpoint="metrics",instance="10.0.0.3:9099",job="cluster-version-operator",namespace="openshift-cluster-version",pod="cvo-excluded",service="cluster-version-operator"}'
+        values: '0x200'
+      - series: 'cluster_version{version="4.12.12",instance="10.0.0.3:9099",job="cluster-version-operator",namespace="openshift-cluster-version",pod="cvo-excluded",service="cluster-version-operator"}'
+        values: '1x200'
+    alert_rule_test:
+      - eval_time: 190m
+        alertname: CannotRetrieveUpdatesSRE
+        exp_alerts: []
