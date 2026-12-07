@@ -52,7 +52,10 @@ tests:
       - series: 'kube_node_role{node="worker-0",role="worker",job="kube-state-metrics"}'
         values: '1x60'
     alert_rule_test:
-      - eval_time: 30m
+      # At 45m a plain "unschedulable == 1" check would already fire (true from
+      # minute 10, plus "for: 31m"). The 30m average reaches 1 at about minute
+      # 41, so the alert is still pending.
+      - eval_time: 45m
         alertname: KubeNodeUnschedulableSRE
         exp_alerts: []
 
