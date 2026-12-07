@@ -45,7 +45,7 @@ spec:
               unless on ()
               (
                 # Etcd health - core control plane component
-                count(ALERTS{alertname="etcdMembersDown",alertstate="firing"}) > 0
+                cluster_operator_conditions{name="etcd",condition="Degraded"} == 1
                 or
                 # machine-api operator degraded - manages MachineSets (equivalent to CAPI in HCP)
                 cluster_operator_conditions{name="machine-api",condition="Degraded"} == 1
@@ -80,7 +80,7 @@ spec:
               and on ()
               (
                 # Etcd health - core control plane component
-                count(ALERTS{alertname="etcdMembersDown",alertstate="firing"}) > 0
+                cluster_operator_conditions{name="etcd",condition="Degraded"} == 1
                 or
                 # machine-api operator degraded - manages MachineSets (equivalent to CAPI in HCP)
                 cluster_operator_conditions{name="machine-api",condition="Degraded"} == 1
