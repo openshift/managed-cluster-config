@@ -31,7 +31,9 @@ spec:
         severity: critical
         namespace: "{{ $labels.namespace }}"
       annotations:
-        message: "The customer PersistentVolume claimed by {{ $labels.persistentvolumeclaim }} in Namespace {{ $labels.namespace }} is only {{ printf \"%0.2f\" $value }}% free."
+        description: "The customer PersistentVolume claimed by {{ $labels.persistentvolumeclaim }} in Namespace {{ $labels.namespace }} is only {{ printf \"%0.2f\" $value }}% free."
+        runbook_url: https://github.com/openshift/managed-cluster-config/pull/2946?runbook=TODO-replace-with-alert-specific-runbook
+        summary: A customer persistent volume has less than 3% of its space free.
 
       # This matches with the default KubePersistentVolumeFullInFourDays; this rule inverts the regex match.
     - alert: KubePersistentVolumeFullInFourDaysCustomer
@@ -45,7 +47,8 @@ spec:
         severity: warning
         namespace: "{{ $labels.namespace }}"
       annotations:
-        message: "Based on recent sampling, the customer PersistentVolume claimed by {{ $labels.persistentvolumeclaim }} in Namespace {{ $labels.namespace }} is expected to fill up within four days. Currently {{ printf \"%0.2f\" $value }}% is available."
+        description: "Based on recent sampling, the customer PersistentVolume claimed by {{ $labels.persistentvolumeclaim }} in Namespace {{ $labels.namespace }} is expected to fill up within four days. Currently {{ printf \"%0.2f\" $value }}% is available."
+        summary: A customer persistent volume is predicted to fill up within four days.
 
   - name: sre-pv-lp
     rules:
@@ -60,7 +63,9 @@ spec:
         severity: critical
         namespace: "{{ $labels.namespace }}"
       annotations:
-        message: "The customer PersistentVolume claimed by {{ $labels.persistentvolumeclaim }} in Namespace {{ $labels.namespace }} is only {{ printf \"%0.2f\" $value }}% free."
+        description: "The layered-product PersistentVolume claimed by {{ $labels.persistentvolumeclaim }} in Namespace {{ $labels.namespace }} is only {{ printf \"%0.2f\" $value }}% free."
+        runbook_url: https://github.com/openshift/managed-cluster-config/pull/2946?runbook=TODO-replace-with-alert-specific-runbook
+        summary: A layered-product persistent volume has less than 3% of its space free.
 
       # This matches with the default KubePersistentVolumeFullInFourDays; this rule inverts the regex match.
     - alert: KubePersistentVolumeFullInFourDaysLayeredProduct
@@ -74,4 +79,5 @@ spec:
         severity: warning
         namespace: "{{ $labels.namespace }}"
       annotations:
-        message: "Based on recent sampling, the customer PersistentVolume claimed by {{ $labels.persistentvolumeclaim }} in Namespace {{ $labels.namespace }} is expected to fill up within four days. Currently {{ printf \"%0.2f\" $value }}% is available."
+        description: "Based on recent sampling, the layered-product PersistentVolume claimed by {{ $labels.persistentvolumeclaim }} in Namespace {{ $labels.namespace }} is expected to fill up within four days. Currently {{ printf \"%0.2f\" $value }}% is available."
+        summary: A layered-product persistent volume is predicted to fill up within four days.

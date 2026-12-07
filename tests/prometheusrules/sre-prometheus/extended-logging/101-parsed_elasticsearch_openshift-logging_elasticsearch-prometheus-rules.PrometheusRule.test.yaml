@@ -23,8 +23,9 @@ tests:
               namespace: openshift-logging
               severity: critical
             exp_annotations:
-              message: "Cluster elasticsearch health status has been RED for at least 7m. Cluster does not accept writes, shards may be missing or master node hasn't been elected yet."
-              summary: Cluster health status is RED
+              description: "Cluster elasticsearch health status has been RED for at least 7m. Cluster does not accept writes, shards may be missing or master node hasn't been elected yet."
+              runbook_url: "https://github.com/openshift/managed-cluster-config/pull/2946?runbook=TODO-replace-with-alert-specific-runbook"
+              summary: "Cluster health status is RED"
 
   - name: cluster status YELLOW for 20m fires the warning rule only
     interval: 1m
@@ -43,8 +44,8 @@ tests:
               namespace: openshift-logging
               severity: warning
             exp_annotations:
-              message: "Cluster elasticsearch health status has been YELLOW for at least 20m. Some shard replicas are not allocated."
-              summary: Cluster health status is YELLOW
+              description: "Cluster elasticsearch health status has been YELLOW for at least 20m. Some shard replicas are not allocated."
+              summary: "Cluster health status is YELLOW"
 
   - name: cluster status GREEN does not fire
     interval: 1m
@@ -77,7 +78,7 @@ tests:
               namespace: openshift-logging
               severity: warning
             exp_annotations:
-              message: "High Write Rejection Ratio at es-cdm-1 node in elasticsearch cluster. This node may not be keeping up with the indexing speed."
+              description: "High Write Rejection Ratio at es-cdm-1 node in elasticsearch cluster. This node may not be keeping up with the indexing speed."
               summary: "High Write Rejection Ratio - 20%"
 
   - name: disk usage of 90% reaches the low watermark only
@@ -109,7 +110,7 @@ tests:
               window: short
               mark: low
             exp_annotations:
-              message: "Disk Low Watermark Reached at es-cdm-1-pod pod. Shards can not be allocated to this node anymore. You should consider adding more disk to the node."
+              description: "Disk Low Watermark Reached at es-cdm-1-pod pod. Shards can not be allocated to this node anymore. You should consider adding more disk to the node."
               summary: "Disk Low Watermark Reached - disk saturation is 90%"
 
   - name: disk usage of 96% reaches all three short watermarks
@@ -140,7 +141,7 @@ tests:
               window: short
               mark: low
             exp_annotations:
-              message: "Disk Low Watermark Reached at es-cdm-1-pod pod. Shards can not be allocated to this node anymore. You should consider adding more disk to the node."
+              description: "Disk Low Watermark Reached at es-cdm-1-pod pod. Shards can not be allocated to this node anymore. You should consider adding more disk to the node."
               summary: "Disk Low Watermark Reached - disk saturation is 96%"
           - exp_labels:
               instance: "10.128.2.10:60001"
@@ -150,7 +151,7 @@ tests:
               window: short
               mark: high
             exp_annotations:
-              message: "Disk High Watermark Reached at es-cdm-1-pod pod. Some shards will be re-allocated to different nodes if possible. Make sure more disk space is added to the node or drop old indices allocated to this node."
+              description: "Disk High Watermark Reached at es-cdm-1-pod pod. Some shards will be re-allocated to different nodes if possible. Make sure more disk space is added to the node or drop old indices allocated to this node."
               summary: "Disk High Watermark Reached - disk saturation is 96%"
           - exp_labels:
               instance: "10.128.2.10:60001"
@@ -160,7 +161,7 @@ tests:
               window: short
               mark: flood
             exp_annotations:
-              message: "Disk Flood Stage Watermark Reached at es-cdm-1-pod. Every index having a shard allocated on this node is enforced a read-only block. The index block must be released manually when the disk utilization falls below the high watermark."
+              description: "Disk Flood Stage Watermark Reached at es-cdm-1-pod. Every index having a shard allocated on this node is enforced a read-only block. The index block must be released manually when the disk utilization falls below the high watermark."
               summary: "Disk Flood Stage Watermark Reached - disk saturation is 96%"
 
   - name: predicted disk usage above all watermarks for 1h fires the three long rules
@@ -193,7 +194,7 @@ tests:
               window: long
               mark: low
             exp_annotations:
-              message: "Disk Low Watermark is predicted to be reached within the next 6h at es-cdm-1-pod pod. Shards can not be allocated to this node anymore. You should consider adding more disk to the node."
+              description: "Disk Low Watermark is predicted to be reached within the next 6h at es-cdm-1-pod pod. Shards can not be allocated to this node anymore. You should consider adding more disk to the node."
               summary: "Disk Low Watermark is predicted to be reached within next 6h."
           - exp_labels:
               instance: "10.128.2.10:60001"
@@ -203,7 +204,7 @@ tests:
               window: long
               mark: high
             exp_annotations:
-              message: "Disk High Watermark is predicted to be reached within the next 6h at es-cdm-1-pod pod. Some shards will be re-allocated to different nodes if possible. Make sure more disk space is added to the node or drop old indices allocated to this node."
+              description: "Disk High Watermark is predicted to be reached within the next 6h at es-cdm-1-pod pod. Some shards will be re-allocated to different nodes if possible. Make sure more disk space is added to the node or drop old indices allocated to this node."
               summary: "Disk High Watermark is predicted to be reached within next 6h."
           - exp_labels:
               instance: "10.128.2.10:60001"
@@ -213,7 +214,7 @@ tests:
               window: long
               mark: flood
             exp_annotations:
-              message: "Disk Flood Stage Watermark is predicted to be reached within the next 6h at es-cdm-1-pod. Every index having a shard allocated on this node is enforced a read-only block. The index block must be released manually when the disk utilization falls below the high watermark."
+              description: "Disk Flood Stage Watermark is predicted to be reached within the next 6h at es-cdm-1-pod. Every index having a shard allocated on this node is enforced a read-only block. The index block must be released manually when the disk utilization falls below the high watermark."
               summary: "Disk Flood Stage Watermark is predicted to be reached within next 6h."
 
   - name: flat disk usage of 40% does not fire any watermark rule
@@ -256,8 +257,8 @@ tests:
               namespace: openshift-logging
               severity: info
             exp_annotations:
-              message: "JVM Heap usage on the node es-cdm-1 in elasticsearch cluster is 80%."
-              summary: JVM Heap usage on the node is high
+              description: "JVM Heap usage on the node es-cdm-1 in elasticsearch cluster is 80%."
+              summary: "JVM Heap usage on the node is high"
 
   - name: system CPU above 90% for 1m
     interval: 1m
@@ -281,8 +282,8 @@ tests:
               namespace: openshift-logging
               severity: info
             exp_annotations:
-              message: "System CPU usage on the node es-cdm-1 in elasticsearch cluster is 95%."
-              summary: System CPU usage is high
+              description: "System CPU usage on the node es-cdm-1 in elasticsearch cluster is 95%."
+              summary: "System CPU usage is high"
 
   - name: process CPU above 90% for 1m
     interval: 1m
@@ -306,8 +307,8 @@ tests:
               namespace: openshift-logging
               severity: info
             exp_annotations:
-              message: "ES process CPU usage on the node es-cdm-1 in elasticsearch cluster is 95%."
-              summary: ES process CPU usage is high
+              description: "ES process CPU usage on the node es-cdm-1 in elasticsearch cluster is 95%."
+              summary: "ES process CPU usage is high"
 
   - name: disk predicted to fill within 6h on a small disk fires both disk rules
     interval: 5m
@@ -332,8 +333,8 @@ tests:
               namespace: openshift-logging
               severity: warning
             exp_annotations:
-              message: "Cluster  is predicted to be out of disk space within the next 6h."
-              summary: Cluster low on disk space
+              description: "Cluster  is predicted to be out of disk space within the next 6h."
+              summary: "Cluster low on disk space"
       - eval_time: 66m
         alertname: ElasticsearchDiskNeedsResizingSRE
         exp_alerts:
@@ -341,8 +342,9 @@ tests:
               namespace: openshift-logging
               severity: critical
             exp_annotations:
-              message: "Cluster  is predicted to be out of disk space within the next 6h and each of its disks should be resized to 400Gi."
-              summary: Cluster low on disk space and needs resizing
+              description: "Cluster  is predicted to be out of disk space within the next 6h and each of its disks should be resized to 400Gi."
+              runbook_url: "https://github.com/openshift/managed-cluster-config/pull/2946?runbook=TODO-replace-with-alert-specific-runbook"
+              summary: "Cluster low on disk space and needs resizing"
 
   - name: disk predicted to fill within 6h on a large disk fires only the low space rule
     interval: 5m
@@ -360,8 +362,8 @@ tests:
               namespace: openshift-logging
               severity: warning
             exp_annotations:
-              message: "Cluster  is predicted to be out of disk space within the next 6h."
-              summary: Cluster low on disk space
+              description: "Cluster  is predicted to be out of disk space within the next 6h."
+              summary: "Cluster low on disk space"
       - eval_time: 66m
         alertname: ElasticsearchDiskNeedsResizingSRE
         exp_alerts: []
@@ -408,8 +410,8 @@ tests:
               namespace: openshift-logging
               severity: warning
             exp_annotations:
-              message: "Cluster elasticsearch is predicted to be out of file descriptors within the next hour."
-              summary: Cluster low on file descriptors
+              description: "Cluster elasticsearch is predicted to be out of file descriptors within the next hour."
+              summary: "Cluster low on file descriptors"
 
   - name: elasticsearch operator CSV not succeeded for 10m
     interval: 1m
@@ -434,5 +436,5 @@ tests:
               namespace: openshift-logging
               severity: warning
             exp_annotations:
-              message: "Elasticsearch Operator CSV has not reconciled succesfully."
-              summary: Elasticsearch Operator CSV Not Successful
+              description: "Elasticsearch Operator CSV has not reconciled succesfully."
+              summary: "Elasticsearch Operator CSV Not Successful"

@@ -20,14 +20,15 @@ tests:
         alertname: AdditionalTrustBundleCAExpiringNotificationSRE
         exp_alerts:
           - exp_labels:
-              severity: Info
+              severity: info
               namespace: openshift-monitoring
               managed_notification_template: AdditionalTrustBundleCAExpiring
               send_managed_notification: "true"
               name: osd_exporter
               job: osd-exporter
             exp_annotations:
-              message: "Additional Trust Bundle CA certificate will expire in 10d 0h 0m 0s. Ensure new certificate is provided prior to expiration to avoid cluster degradation and/or unavailability"
+              description: "Additional Trust Bundle CA certificate will expire in 10d 0h 0m 0s. Ensure new certificate is provided prior to expiration to avoid cluster degradation and/or unavailability"
+              summary: "Additional trust bundle CA certificate is approaching expiry."
       # The CA is not expired, so the expired alert stays silent.
       - eval_time: 11m
         alertname: AdditionalTrustBundleCAExpiredNotificationSRE
@@ -66,14 +67,15 @@ tests:
         alertname: AdditionalTrustBundleCAExpiredNotificationSRE
         exp_alerts:
           - exp_labels:
-              severity: Info
+              severity: info
               namespace: openshift-monitoring
               managed_notification_template: AdditionalTrustBundleCAExpired
               send_managed_notification: "true"
               name: osd_exporter
               job: osd-exporter
             exp_annotations:
-              message: "Additional Trust Bundle CA certificate will expire in -11m 0s. Ensure new certificate is provided prior to expiration to avoid cluster degradation and/or unavailability"
+              description: "Additional Trust Bundle CA certificate has expired. Provide a new certificate to avoid cluster degradation and/or unavailability"
+              summary: "Additional trust bundle CA certificate has expired."
       # The expiring alert needs a positive time to expiry.
       - eval_time: 11m
         alertname: AdditionalTrustBundleCAExpiringNotificationSRE
@@ -102,7 +104,7 @@ tests:
         alertname: AdditionalTrustBundleCAInvalidNotificationSRE
         exp_alerts:
           - exp_labels:
-              severity: Info
+              severity: info
               namespace: openshift-monitoring
               managed_notification_template: AdditionalTrustBundleCAInvalid
               send_managed_notification: "true"
@@ -111,7 +113,8 @@ tests:
               condition: Degraded
               reason: TrustBundleValidationFailure
             exp_annotations:
-              message: "Cluster proxy CA has failed validation. Ensure the CA is PEM-encoded X.509."
+              description: "Cluster proxy CA has failed validation. Ensure the CA is PEM-encoded X.509."
+              summary: "Additional trust bundle CA certificate failed validation."
 
   - name: trust bundle alert ignores other reasons and a zero value
     interval: 1m
@@ -138,7 +141,7 @@ tests:
         alertname: ClusterProxyNetworkDegradedNotificationSRE
         exp_alerts:
           - exp_labels:
-              severity: Info
+              severity: info
               namespace: openshift-monitoring
               managed_notification_template: ClusterProxyNetworkDegraded
               send_managed_notification: "true"
@@ -147,7 +150,8 @@ tests:
               condition: Degraded
               reason: InvalidProxyConfig
             exp_annotations:
-              message: "Cluster proxy is failing network readiness endpoint checks and may be misconfigured or not running."
+              description: "Cluster proxy is failing network readiness endpoint checks and may be misconfigured or not running."
+              summary: "Cluster proxy network is degraded."
 
   - name: proxy degraded alert ignores other reasons and other operators
     interval: 1m

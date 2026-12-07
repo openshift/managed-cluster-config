@@ -16,9 +16,16 @@ spec:
       labels:
         severity: warning
         namespace: openshift-monitoring
+      annotations:
+        description: The average reported ebs_iops_credits value has been below 40 for an hour.
+        summary: EBS IOPS burst balance has dropped below 40.
     - alert: EbsVolumeBurstBalanceLT20PctSRE
       expr: avg(ebs_iops_credits) < 20
       for: 60m
       labels:
         severity: critical
         namespace: openshift-monitoring
+      annotations:
+        description: The average reported ebs_iops_credits value has been below 20 for an hour.
+        runbook_url: https://github.com/openshift/managed-cluster-config/pull/2946?runbook=TODO-replace-with-alert-specific-runbook
+        summary: EBS IOPS burst balance has dropped below 20.

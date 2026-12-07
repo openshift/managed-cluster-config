@@ -23,11 +23,14 @@ tests:
         alertname: KubePersistentVolumeFillingUpSRE
         exp_alerts:
           - exp_labels:
-              severity: Info
+              severity: info
               namespace: openshift-user-workload-monitoring
               persistentvolumeclaim: prometheus-data
               send_managed_notification: "true"
               managed_notification_template: KubePersistentVolumeFillingUp
+            exp_annotations:
+              description: "The upstream KubePersistentVolumeFillingUp alert has been firing for at least 30 minutes for a persistent volume claim in the openshift-user-workload-monitoring namespace; the customer is notified via service log."
+              summary: "A user workload monitoring persistent volume is filling up."
 
   - name: KubePersistentVolumeFillingUpSRE does not fire outside the user workload namespace
     interval: 1m
@@ -52,10 +55,13 @@ tests:
         alertname: LoggingVolumeFillingUpNotificationSRE
         exp_alerts:
           - exp_labels:
-              severity: Info
+              severity: info
               namespace: openshift-logging
               send_managed_notification: "true"
               managed_notification_template: LoggingVolumeFillingUp
+            exp_annotations:
+              description: "At least one upstream KubePersistentVolumeFillingUp alert has been firing in the openshift-logging namespace throughout the last 30 minutes; the customer is notified via service log."
+              summary: "A logging persistent volume is filling up."
 
   - name: LoggingVolumeFillingUpNotificationSRE does not fire for other namespaces or states
     interval: 1m
@@ -82,10 +88,13 @@ tests:
         alertname: MultipleDefaultStorageClassesNotificationSRE
         exp_alerts:
           - exp_labels:
-              severity: Info
+              severity: info
               namespace: openshift-cluster-storage-operator
               send_managed_notification: "true"
               managed_notification_template: MultipleDefaultStorageClasses
+            exp_annotations:
+              description: "At least one upstream MultipleDefaultStorageClasses alert has been firing in the openshift-cluster-storage-operator namespace throughout the last 30 minutes, so more than one storage class is marked as the cluster default; the customer is notified via service log."
+              summary: "More than one default storage class is configured."
 
   - name: MultipleDefaultStorageClassesNotificationSRE does not fire for other namespaces or states
     interval: 1m
@@ -112,10 +121,13 @@ tests:
         alertname: NonSystemChangeValidatingWebhookConfigurationsNotificationSRE
         exp_alerts:
           - exp_labels:
-              severity: Info
+              severity: info
               namespace: audit-exporter
               send_managed_notification: "true"
               managed_notification_template: NonSystemChangeValidationWebhookConfigurations
+            exp_annotations:
+              description: "The audit exporter recorded at least one new non-system change to a ValidatingWebhookConfiguration in the last five minutes; the customer is notified via service log."
+              summary: "A validating webhook configuration was changed outside of a system component."
       # Counter is unchanged for more than 5m after the increase.
       - eval_time: 20m
         alertname: NonSystemChangeValidatingWebhookConfigurationsNotificationSRE
@@ -177,7 +189,9 @@ tests:
               send_managed_notification: "true"
               instance: worker-1
             exp_annotations:
-              message: Kernel is predicted to exhaust file descriptors limit soon.
+              description: "Kernel has allocated at least 90% of its file descriptor limit."
+              runbook_url: "https://github.com/openshift/runbooks/blob/master/alerts/cluster-monitoring-operator/NodeFileDescriptorLimit.md"
+              summary: "Worker node file descriptors are nearly exhausted."
 
   - name: CustomerWorkloadPreventingDrainSRE
     interval: 1m
@@ -216,7 +230,9 @@ tests:
               send_managed_notification: "true"
               node: worker-1
             exp_annotations:
-              message: A non-openshift workload is preventing a node from draining.
+              description: "A non-openshift workload is preventing a node from draining."
+              runbook_url: "https://github.com/openshift/managed-cluster-config/pull/2946?runbook=TODO-replace-with-alert-specific-runbook"
+              summary: "A customer workload is preventing a worker node from draining."
 
   - name: CustomerWorkloadPreventingDrainSRE does not fire during an upgrade
     interval: 1m

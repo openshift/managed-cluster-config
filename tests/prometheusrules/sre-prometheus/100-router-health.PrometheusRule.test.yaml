@@ -20,6 +20,9 @@ tests:
               severity: warning
               namespace: openshift-monitoring
               replicationcontroller: router-1
+            exp_annotations:
+              description: "Fewer than 50% of the default router's replicas have been ready on average over the last hour."
+              summary: "Default router availability is below 50%."
       - eval_time: 5m
         alertname: RouterAvailabilityLT30PctSRE
         exp_alerts:
@@ -27,6 +30,10 @@ tests:
               severity: critical
               namespace: openshift-monitoring
               replicationcontroller: router-1
+            exp_annotations:
+              description: "Fewer than 30% of the default router's replicas have been ready on average over the last hour."
+              runbook_url: "https://github.com/openshift/managed-cluster-config/pull/2946?runbook=TODO-replace-with-alert-specific-runbook"
+              summary: "Default router availability is below 30%."
 
   - name: 40% of router replicas ready fires only the 50% alert
     interval: 1m
@@ -43,6 +50,9 @@ tests:
               severity: warning
               namespace: openshift-monitoring
               replicationcontroller: router-1
+            exp_annotations:
+              description: "Fewer than 50% of the default router's replicas have been ready on average over the last hour."
+              summary: "Default router availability is below 50%."
       - eval_time: 5m
         alertname: RouterAvailabilityLT30PctSRE
         exp_alerts: []

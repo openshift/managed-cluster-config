@@ -22,7 +22,9 @@ tests:
               persistentvolumeclaim: data
               instance: 10.0.0.1:10250
             exp_annotations:
-              message: "The customer PersistentVolume claimed by data in Namespace customer-app is only 2.00% free."
+              description: "The customer PersistentVolume claimed by data in Namespace customer-app is only 2.00% free."
+              runbook_url: "https://github.com/openshift/managed-cluster-config/pull/2946?runbook=TODO-replace-with-alert-specific-runbook"
+              summary: "A customer persistent volume has less than 3% of its space free."
 
   - name: customer volume at 3 percent or in other namespaces does not fire usage alert
     interval: 1m
@@ -74,7 +76,8 @@ tests:
               persistentvolumeclaim: data
               instance: 10.0.0.1:10250
             exp_annotations:
-              message: "Based on recent sampling, the customer PersistentVolume claimed by data in Namespace customer-app is expected to fill up within four days. Currently 10.00% is available."
+              description: "Based on recent sampling, the customer PersistentVolume claimed by data in Namespace customer-app is expected to fill up within four days. Currently 10.00% is available."
+              summary: "A customer persistent volume is predicted to fill up within four days."
 
   - name: customer stable volume and other namespaces do not fire four day alert
     interval: 1m
@@ -122,7 +125,9 @@ tests:
               persistentvolumeclaim: data
               instance: 10.0.0.1:10250
             exp_annotations:
-              message: "The customer PersistentVolume claimed by data in Namespace redhat-foo is only 2.00% free."
+              description: "The layered-product PersistentVolume claimed by data in Namespace redhat-foo is only 2.00% free."
+              runbook_url: "https://github.com/openshift/managed-cluster-config/pull/2946?runbook=TODO-replace-with-alert-specific-runbook"
+              summary: "A layered-product persistent volume has less than 3% of its space free."
 
   - name: layered product volume at 3 percent or in other namespaces does not fire usage alert
     interval: 1m
@@ -170,7 +175,8 @@ tests:
               persistentvolumeclaim: data
               instance: 10.0.0.1:10250
             exp_annotations:
-              message: "Based on recent sampling, the customer PersistentVolume claimed by data in Namespace redhat-foo is expected to fill up within four days. Currently 10.00% is available."
+              description: "Based on recent sampling, the layered-product PersistentVolume claimed by data in Namespace redhat-foo is expected to fill up within four days. Currently 10.00% is available."
+              summary: "A layered-product persistent volume is predicted to fill up within four days."
 
   - name: layered product stable volume and other namespaces do not fire four day alert
     interval: 1m

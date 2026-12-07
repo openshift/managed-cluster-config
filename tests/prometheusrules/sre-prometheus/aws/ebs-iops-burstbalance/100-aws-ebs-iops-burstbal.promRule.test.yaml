@@ -23,6 +23,9 @@ tests:
           - exp_labels:
               severity: warning
               namespace: openshift-monitoring
+            exp_annotations:
+              description: "The average reported ebs_iops_credits value has been below 40 for an hour."
+              summary: "EBS IOPS burst balance has dropped below 40."
       - eval_time: 61m
         alertname: EbsVolumeBurstBalanceLT20PctSRE
         exp_alerts: []
@@ -44,12 +47,19 @@ tests:
           - exp_labels:
               severity: critical
               namespace: openshift-monitoring
+            exp_annotations:
+              description: "The average reported ebs_iops_credits value has been below 20 for an hour."
+              runbook_url: "https://github.com/openshift/managed-cluster-config/pull/2946?runbook=TODO-replace-with-alert-specific-runbook"
+              summary: "EBS IOPS burst balance has dropped below 20."
       - eval_time: 61m
         alertname: EbsVolumeBurstBalanceLT40PctSRE
         exp_alerts:
           - exp_labels:
               severity: warning
               namespace: openshift-monitoring
+            exp_annotations:
+              description: "The average reported ebs_iops_credits value has been below 40 for an hour."
+              summary: "EBS IOPS burst balance has dropped below 40."
 
   - name: healthy balance does not fire
     interval: 1m

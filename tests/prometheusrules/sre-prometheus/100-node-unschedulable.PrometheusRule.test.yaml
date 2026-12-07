@@ -20,12 +20,13 @@ tests:
         alertname: KubeNodeUnschedulableSRE
         exp_alerts:
           - exp_labels:
-              severity: Warning
+              severity: warning
               namespace: openshift-monitoring
               send_managed_notification: "true"
               managed_notification_template: KubeNodeUnschedulableSRE
             exp_annotations:
-              message: "One or more nodes have been unschedulable for more than an hour."
+              description: "The number of worker nodes whose unschedulable flag was set across a 30-minute window has stayed above zero for the 31 minutes since; the nodes counted need not be the same throughout."
+              summary: The count of unschedulable worker nodes has stayed above zero.
 
   - name: worker alert ignores control plane nodes and schedulable nodes
     interval: 1m
@@ -59,6 +60,33 @@ tests:
         alertname: KubeNodeUnschedulableSRE
         exp_alerts: []
 
+  - name: an upgrade machine set does not suppress the worker alert
+    interval: 1m
+    input_series:
+      - series: 'kube_node_spec_unschedulable{node="worker-0",job="kube-state-metrics",instance="10.128.2.5:8443"}'
+        values: '1x60'
+      - series: 'kube_node_role{node="worker-0",role="worker",job="kube-state-metrics"}'
+        values: '1x60'
+      # The rule intends `unless ignoring(...) sum(mapi_machine_set_status_replicas{name=~".*upgrade$"}) > 0`
+      # to mute the alert during an upgrade. It does not: the left side keeps the
+      # instance label, which the ignoring() list does not cover, while the right
+      # side aggregates to the empty label set, so no element ever matches and
+      # nothing is dropped. This test pins the behaviour as it actually is.
+      - series: 'mapi_machine_set_status_replicas{name="cluster-abc-worker-upgrade"}'
+        values: '1x60'
+    alert_rule_test:
+      - eval_time: 40m
+        alertname: KubeNodeUnschedulableSRE
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              namespace: openshift-monitoring
+              send_managed_notification: "true"
+              managed_notification_template: KubeNodeUnschedulableSRE
+            exp_annotations:
+              description: "The number of worker nodes whose unschedulable flag was set across a 30-minute window has stayed above zero for the 31 minutes since; the nodes counted need not be the same throughout."
+              summary: The count of unschedulable worker nodes has stayed above zero.
+
   - name: control plane node unschedulable for longer than 60m
     interval: 1m
     input_series:
@@ -85,7 +113,9 @@ tests:
               endpoint: https-main
               container: kube-rbac-proxy-main
             exp_annotations:
-              message: "The managed node infra-0 has been unschedulable for more than an hour."
+              description: "The managed node infra-0 has been unschedulable for more than an hour."
+              runbook_url: https://github.com/openshift/managed-cluster-config/pull/2946?runbook=TODO-replace-with-alert-specific-runbook
+              summary: A control plane or infra node has been unschedulable for more than an hour.
 
   - name: control plane alert ignores worker nodes and schedulable nodes
     interval: 1m

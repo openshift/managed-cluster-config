@@ -25,6 +25,9 @@ tests:
               volume_id: vol-0abc
               job: ebs-exporter
               instance: exporter:8080
+            exp_annotations:
+              description: "An EBS volume has been reported in the attaching state for 5 minutes."
+              summary: "An EBS volume is stuck attaching."
       - eval_time: 9m
         alertname: EbsVolumeStuckAttaching10MinSRE
         exp_alerts: []
@@ -38,6 +41,10 @@ tests:
               volume_id: vol-0abc
               job: ebs-exporter
               instance: exporter:8080
+            exp_annotations:
+              description: "An EBS volume has been reported in the attaching state for 10 minutes."
+              runbook_url: "https://github.com/openshift/managed-cluster-config/pull/2946?runbook=TODO-replace-with-alert-specific-runbook"
+              summary: "An EBS volume has been stuck attaching for 10 minutes."
       # The detaching alerts must not fire for an attaching volume.
       - eval_time: 11m
         alertname: EbsVolumeStuckDetaching5MinSRE
@@ -65,6 +72,9 @@ tests:
               volume_id: vol-0def
               job: ebs-exporter
               instance: exporter:8080
+            exp_annotations:
+              description: "An EBS volume has been reported in the detaching state for 5 minutes."
+              summary: "An EBS volume is stuck detaching."
       - eval_time: 9m
         alertname: EbsVolumeStuckDetaching10MinSRE
         exp_alerts: []
@@ -78,6 +88,10 @@ tests:
               volume_id: vol-0def
               job: ebs-exporter
               instance: exporter:8080
+            exp_annotations:
+              description: "An EBS volume has been reported in the detaching state for 10 minutes."
+              runbook_url: "https://github.com/openshift/managed-cluster-config/pull/2946?runbook=TODO-replace-with-alert-specific-runbook"
+              summary: "An EBS volume has been stuck detaching for 10 minutes."
       - eval_time: 11m
         alertname: EbsVolumeStuckAttaching5MinSRE
         exp_alerts: []

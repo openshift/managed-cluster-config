@@ -18,10 +18,13 @@ tests:
         alertname: ElasticsearchNodeDiskWatermarkReachedNotificationSRE
         exp_alerts:
           - exp_labels:
-              severity: Info
+              severity: info
               namespace: openshift-logging
               send_managed_notification: "true"
               managed_notification_template: ElasticsearchNodeDiskWatermarkReached
+            exp_annotations:
+              description: "At least one critical ElasticsearchNodeDiskWatermarkReached alert has been firing in the openshift-logging namespace throughout the last 30 minutes; the customer is notified via service log."
+              summary: "An Elasticsearch node has reached a disk watermark."
 
   - name: watermark alert ignores warning severity and pending state
     interval: 1m
@@ -48,10 +51,13 @@ tests:
         alertname: ElasticsearchDiskSpaceRunningLowNotificationSRE
         exp_alerts:
           - exp_labels:
-              severity: Info
+              severity: info
               namespace: openshift-logging
               send_managed_notification: "true"
               managed_notification_template: ElasticsearchDiskSpaceRunningLow
+            exp_annotations:
+              description: "At least one ElasticsearchDiskSpaceRunningLow alert has been firing in the openshift-logging namespace throughout the last 30 minutes; the customer is notified via service log."
+              summary: "Elasticsearch disk space is running low."
 
   - name: disk space alert ignores other namespaces and pending state
     interval: 1m
@@ -78,10 +84,13 @@ tests:
         alertname: ElasticsearchClusterNotHealthyNotificationSRE
         exp_alerts:
           - exp_labels:
-              severity: Info
+              severity: info
               namespace: openshift-logging
               send_managed_notification: "true"
               managed_notification_template: ElasticsearchClusterNotHealthy
+            exp_annotations:
+              description: "At least one critical ElasticsearchClusterNotHealthy alert has been firing in the openshift-logging namespace throughout the last 10 minutes; the customer is notified via service log."
+              summary: "The Elasticsearch cluster is not healthy."
 
   - name: cluster not healthy alert ignores warning severity
     interval: 1m
