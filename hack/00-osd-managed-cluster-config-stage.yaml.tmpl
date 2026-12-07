@@ -31557,29 +31557,30 @@ objects:
           \       info:\n                labelsFromPath:\n                  status_phase:\
           \ [status, phase]\n                  ready: [status, conditions, \"[type=Ready]\"\
           , status]\n                  healthcheck_succeeded: [status, conditions,\
-          \ \"[type=HealthCheckSucceeded]\", status]\n                  infrastructure_ready:\
-          \ [status, conditions, \"[type=InfrastructureReady]\", status]\n       \
-          \           node_healthy: [status, conditions, \"[type=NodeHealthy]\", status]\n\
-          \                  draining_succeeded: [status, conditions, \"[type=DrainingSucceeded]\"\
-          , status]\n    - groupVersionKind:\n        group: hypershift.openshift.io\n\
-          \        version: v1beta1\n        kind: NodePool\n      metricNamePrefix:\
-          \ hypershift_nodepool\n      labelsFromPath:\n        nodepool_name:\n \
-          \         - metadata\n          - name\n        exported_namespace:\n  \
-          \        - metadata\n          - namespace\n        _id:\n          - metadata\n\
-          \          - labels\n          - \"api.openshift.com/id\"\n        cluster_name:\n\
-          \          - metadata\n          - labels\n          - \"api.openshift.com/name\"\
-          \n      metrics:\n        - name: \"state_info\"\n          help: \"The\
-          \ current state of a nodepool.\"\n          each:\n            type: Info\n\
-          \            info:\n                labelsFromPath:\n                  ready:\
-          \ [status, conditions, \"[type=Ready]\", status]\n                  payload_valid:\
-          \ [status, conditions, \"[type=ValidGeneratedPayload]\", status]\n     \
-          \             payload_valid_reason: [status, conditions, \"[type=ValidGeneratedPayload]\"\
-          , reason]\n                  ign_server_reached: [status, conditions, \"\
-          [type=ReachedIgnitionEndpoint]\", status]\n                  ign_server_reached_reason:\
-          \ [status, conditions, \"[type=ReachedIgnitionEndpoint]\", reason]\n   \
-          \     - name: \"spec_info\"\n          help: \"Static spec-derived info\
-          \ for a nodepool\"\n          each:\n            type: Info\n          \
-          \  info:\n                labelsFromPath:\n                  market_type:\
+          \ \"[type=HealthCheckSucceeded]\", status]\n                  owner_remediated:\
+          \ [status, conditions, \"[type=OwnerRemediated]\", status]\n           \
+          \       infrastructure_ready: [status, conditions, \"[type=InfrastructureReady]\"\
+          , status]\n                  node_healthy: [status, conditions, \"[type=NodeHealthy]\"\
+          , status]\n                  draining_succeeded: [status, conditions, \"\
+          [type=DrainingSucceeded]\", status]\n    - groupVersionKind:\n        group:\
+          \ hypershift.openshift.io\n        version: v1beta1\n        kind: NodePool\n\
+          \      metricNamePrefix: hypershift_nodepool\n      labelsFromPath:\n  \
+          \      nodepool_name:\n          - metadata\n          - name\n        exported_namespace:\n\
+          \          - metadata\n          - namespace\n        _id:\n          -\
+          \ metadata\n          - labels\n          - \"api.openshift.com/id\"\n \
+          \       cluster_name:\n          - metadata\n          - labels\n      \
+          \    - \"api.openshift.com/name\"\n      metrics:\n        - name: \"state_info\"\
+          \n          help: \"The current state of a nodepool.\"\n          each:\n\
+          \            type: Info\n            info:\n                labelsFromPath:\n\
+          \                  ready: [status, conditions, \"[type=Ready]\", status]\n\
+          \                  payload_valid: [status, conditions, \"[type=ValidGeneratedPayload]\"\
+          , status]\n                  payload_valid_reason: [status, conditions,\
+          \ \"[type=ValidGeneratedPayload]\", reason]\n                  ign_server_reached:\
+          \ [status, conditions, \"[type=ReachedIgnitionEndpoint]\", status]\n   \
+          \               ign_server_reached_reason: [status, conditions, \"[type=ReachedIgnitionEndpoint]\"\
+          , reason]\n        - name: \"spec_info\"\n          help: \"Static spec-derived\
+          \ info for a nodepool\"\n          each:\n            type: Info\n     \
+          \       info:\n                labelsFromPath:\n                  market_type:\
           \ [spec, platform, aws, placement, marketType]\n    # ---- Velero Backup\
           \ CRs ----\n    # Two metrics needed because newly enqueued backups have\
           \ status: {}\n    # (no phase set yet), and KSM Info metrics are NOT emitted\
@@ -33941,6 +33942,25 @@ objects:
           resendWait: 24
           references:
           - https://docs.redhat.com/en/documentation/red_hat_openshift_service_on_aws/4/html/ovn-kubernetes_network_plugin/configuring-a-cluster-wide-proxy
+    - apiVersion: ocmagent.managed.openshift.io/v1alpha1
+      kind: ManagedFleetNotification
+      metadata:
+        name: worker-node-auto-replaced
+        namespace: openshift-ocm-agent-operator
+      spec:
+        fleetNotification:
+          name: worker-node-auto-replaced
+          summary: Worker node automatically replaced
+          notificationMessage: 'OpenShift''s Machine Health Check detected one or
+            more unhealthy worker nodes in your cluster and replaced them with new
+            nodes. For more information, refer to the following article: https://access.redhat.com/solutions/7066033.
+            Further replacements within 24 hours are not notified individually.'
+          logType: Cluster Lifecycle
+          references:
+          - https://access.redhat.com/solutions/7066033
+          resendWait: 24
+          severity: Low
+          limitedSupport: false
 - apiVersion: hive.openshift.io/v1
   kind: SelectorSyncSet
   metadata:
@@ -40924,12 +40944,6 @@ objects:
         operator: NotIn
         values:
         - rosa
-      - key: ext-hypershift.openshift.io/cluster-type
-        operator: NotIn
-        values:
-        - management-cluster
-        - management-cluster-v2
-        - service-cluster
     resourceApplyMode: Sync
     patches:
     - apiVersion: operator.openshift.io/v1
@@ -47114,7 +47128,7 @@ objects:
               }\nunless on(poddisruptionbudget)\n  kube_poddisruptionbudget_labels{poddisruptionbudget=~\"\
               gcp-filestore-csi-driver-controller-pdb|aws-efs-csi-driver-controller-pdb\"\
               }"
-            for: 15m
+            for: 30m
             labels:
               severity: critical
               namespace: '{{ $labels.namespace }}'
@@ -48376,6 +48390,51 @@ objects:
       managed.openshift.io/gitHash: ${IMAGE_TAG}
       managed.openshift.io/gitRepoName: ${REPO_NAME}
       managed.openshift.io/osd: 'true'
+    name: sre-prometheus-hcp-rollout-health
+  spec:
+    clusterDeploymentSelector:
+      matchLabels:
+        api.openshift.com/managed: 'true'
+      matchExpressions:
+      - key: ext-hypershift.openshift.io/cluster-type
+        operator: In
+        values:
+        - management-cluster
+      - key: api.openshift.com/fedramp
+        operator: NotIn
+        values:
+        - 'true'
+    resourceApplyMode: Sync
+    resources:
+    - apiVersion: monitoring.rhobs/v1
+      kind: PrometheusRule
+      metadata:
+        labels:
+          prometheus: hcp-unhealthy-pods
+          role: alert-rules
+        name: hcp-unhealthy-pods
+        namespace: openshift-observability-rhobs
+      spec:
+        groups:
+        - name: hcp-rollout-health
+          interval: 60s
+          rules:
+          - record: sre:hcp_unhealthy_pods:count
+            expr: "label_replace(\n  (\n    count by (namespace) (\n      (max by\
+              \ (namespace, pod) (\n         kube_pod_status_ready{namespace=~\"ocm-.*\"\
+              , condition=\"true\"}) == 0)\n      unless on (namespace, pod)\n   \
+              \    max by (namespace, pod) (\n         kube_pod_info{namespace=~\"\
+              ocm-.*\", created_by_kind=\"Job\"})\n    )\n    or\n    count by (namespace)\
+              \ (\n      max by (namespace, pod) (\n        kube_pod_status_ready{namespace=~\"\
+              ocm-.*\", condition=\"true\"})\n    ) * 0\n  ),\n  \"_id\", \"$1\",\
+              \ \"namespace\", \"ocm-[^-]+-([^-]+)-.*\")"
+- apiVersion: hive.openshift.io/v1
+  kind: SelectorSyncSet
+  metadata:
+    labels:
+      managed.openshift.io/gitHash: ${IMAGE_TAG}
+      managed.openshift.io/gitRepoName: ${REPO_NAME}
+      managed.openshift.io/osd: 'true'
     name: sre-prometheus-insights
   spec:
     clusterDeploymentSelector:
@@ -49195,7 +49254,8 @@ objects:
               ) > (14.4 * (1 - 0.983))
 
               '
-            for: 2m
+            for: 5m
+            keep_firing_for: 15m
             labels:
               long_window: 1h
               severity: critical
@@ -50171,6 +50231,35 @@ objects:
               send_managed_notification: 'true'
               managed_notification_template: additional-trust-bundle-ca-expired
               namespace: '{{ $labels.exported_namespace }}'
+    - apiVersion: monitoring.rhobs/v1
+      kind: PrometheusRule
+      metadata:
+        labels:
+          prometheus: worker-node-auto-replaced
+          role: alert-rules
+        name: worker-node-auto-replaced
+        namespace: openshift-observability-rhobs
+      spec:
+        groups:
+        - name: worker-node-auto-replaced
+          interval: 60s
+          rules:
+          - alert: WorkerNodeAutoReplacedNotification
+            annotations:
+              summary: Worker node automatically replaced by MachineHealthCheck
+              description: MachineHealthCheck flagged worker node {{ $labels.machine_name
+                }} of cluster {{ $labels._id }} as unhealthy; the customer is notified
+                via service log.
+            expr: "last_over_time(capi_machine_info{healthcheck_succeeded=\"False\"\
+              ,owner_remediated=\"False\"}[10m])\n* on (exported_namespace) group_left(_id)\n\
+              group by (exported_namespace, _id) (\n  label_join(hypershift_nodepools_size{_id!=\"\
+              \"}, \"exported_namespace\", \"-\", \"exported_namespace\", \"cluster_name\"\
+              )\n)\nunless on (_id) hypershift_cluster_alerts_disabled"
+            labels:
+              severity: info
+              send_managed_notification: 'true'
+              managed_notification_template: worker-node-auto-replaced
+              namespace: '{{ $labels.namespace }}'
 - apiVersion: hive.openshift.io/v1
   kind: SelectorSyncSet
   metadata:

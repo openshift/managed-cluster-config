@@ -1,0 +1,28 @@
+---
+# Deployed to management clusters in every environment. There is no
+# environment restriction: the rule's inputs, kube_pod_status_ready and
+# kube_pod_info, reach the HyperShift MonitoringStack through the
+# hypershift-cmo-federate ServiceMonitor, which osd-fleet-manager defines once
+# in config/resources/managed-cluster-monitoring-stack.yaml with no per-
+# environment variants, so the same series exist on integration, stage and
+# production management clusters.
+#
+# Recording it everywhere is cheap: it is one recording rule evaluated every
+# 60s against a 2h-retention local Prometheus, producing one series per hosted
+# control plane on that management cluster. It does not leave the management
+# cluster unless the metric name is also added to the Telemetry-custom keep
+# regex in osd-fleet-manager.
+#
+# FedRAMP is excluded to match the other HyperShift metric SelectorSyncSets,
+# not because the inputs are missing -- the FedRAMP MonitoringStack federates
+# the same two metrics. Revisit if the metric is wanted there.
+deploymentMode: "SelectorSyncSet"
+selectorSyncSet:
+  matchExpressions:
+  - key: ext-hypershift.openshift.io/cluster-type
+    operator: In
+    values: ["management-cluster"]
+  - key: api.openshift.com/fedramp
+    operator: NotIn
+    values: ["true"]
+  resourceApplyMode: "Sync"

@@ -1,0 +1,82 @@
+# WorkerNodeAutoReplacedNotification fires when a MachineHealthCheck flags a
+# hosted cluster worker node as unhealthy and the node was not remediated yet.
+# The rule has no "for". It uses last_over_time over 10m, so the alert stays
+# for up to 10m after the capi_machine_info series stops.
+#
+# The management cluster joins capi_machine_info to hypershift_nodepools_size
+# on a namespace made from the node pool namespace and cluster name, and takes
+# the cluster "_id" from the node pool. A cluster in hypershift_cluster_alerts_disabled
+# is excluded. This is a monitoring.rhobs/v1 rule.
+rule_files:
+  - deploy/sre-prometheus/ocm-agent/obo-monitoring/100-worker-node-auto-replaced.PrometheusRule.yaml
+
+evaluation_interval: 1m
+
+tests:
+  - name: an unhealthy machine that was not remediated fires and stays for 10m
+    interval: 1m
+    input_series:
+      # Samples 0 to 5, then no samples.
+      - series: 'capi_machine_info{exported_namespace="clusters-mycluster",namespace="clusters-mycluster",machine_name="m1",healthcheck_succeeded="False",owner_remediated="False"}'
+        values: '1x5 _x25'
+      - series: 'hypershift_nodepools_size{exported_namespace="clusters",cluster_name="mycluster",_id="abc123",name="np1"}'
+        values: '3x30'
+    alert_rule_test:
+      - eval_time: 12m
+        alertname: WorkerNodeAutoReplacedNotification
+        exp_alerts:
+          - exp_labels:
+              severity: info
+              send_managed_notification: "true"
+              managed_notification_template: worker-node-auto-replaced
+              namespace: clusters-mycluster
+              exported_namespace: clusters-mycluster
+              machine_name: m1
+              healthcheck_succeeded: "False"
+              owner_remediated: "False"
+              _id: abc123
+            exp_annotations:
+              summary: "Worker node automatically replaced by MachineHealthCheck"
+              description: "MachineHealthCheck flagged worker node m1 of cluster abc123 as unhealthy; the customer is notified via service log."
+      # The last sample is at 5m, so 10m later nothing is left in the range.
+      - eval_time: 16m
+        alertname: WorkerNodeAutoReplacedNotification
+        exp_alerts: []
+
+  - name: a healthy machine does not fire
+    interval: 1m
+    input_series:
+      - series: 'capi_machine_info{exported_namespace="clusters-mycluster",namespace="clusters-mycluster",machine_name="m1",healthcheck_succeeded="True",owner_remediated="False"}'
+        values: '1x30'
+      - series: 'hypershift_nodepools_size{exported_namespace="clusters",cluster_name="mycluster",_id="abc123",name="np1"}'
+        values: '3x30'
+    alert_rule_test:
+      - eval_time: 10m
+        alertname: WorkerNodeAutoReplacedNotification
+        exp_alerts: []
+
+  - name: a machine that was already remediated does not fire
+    interval: 1m
+    input_series:
+      - series: 'capi_machine_info{exported_namespace="clusters-mycluster",namespace="clusters-mycluster",machine_name="m1",healthcheck_succeeded="False",owner_remediated="True"}'
+        values: '1x30'
+      - series: 'hypershift_nodepools_size{exported_namespace="clusters",cluster_name="mycluster",_id="abc123",name="np1"}'
+        values: '3x30'
+    alert_rule_test:
+      - eval_time: 10m
+        alertname: WorkerNodeAutoReplacedNotification
+        exp_alerts: []
+
+  - name: a cluster with alerts disabled does not fire
+    interval: 1m
+    input_series:
+      - series: 'capi_machine_info{exported_namespace="clusters-mycluster",namespace="clusters-mycluster",machine_name="m1",healthcheck_succeeded="False",owner_remediated="False"}'
+        values: '1x30'
+      - series: 'hypershift_nodepools_size{exported_namespace="clusters",cluster_name="mycluster",_id="abc123",name="np1"}'
+        values: '3x30'
+      - series: 'hypershift_cluster_alerts_disabled{_id="abc123"}'
+        values: '1x30'
+    alert_rule_test:
+      - eval_time: 10m
+        alertname: WorkerNodeAutoReplacedNotification
+        exp_alerts: []

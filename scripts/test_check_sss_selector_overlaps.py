@@ -179,7 +179,7 @@ class GeneratedTemplateTests(unittest.TestCase):
                     self.assertEqual(expected, self.matching_names(labels))
 
     def test_new_sss_excludes_out_of_scope_clusters(self):
-        """Exclude ROSA, non-AWS, HyperShift, and unlabelled deployments."""
+        """Exclude ROSA, non-AWS, and deployments without required labels."""
         name = "osd-machine-configuration-osd-aws-422"
         self.assertIn(name, self.syncsets)
         selector = self.syncsets[name]
@@ -198,15 +198,6 @@ class GeneratedTemplateTests(unittest.TestCase):
             ("GCP", {**base, CLUSTER_PLATFORM_LABEL: "gcp"}),
             ("Azure", {**base, CLUSTER_PLATFORM_LABEL: "azure"}),
             (
-                "management-cluster",
-                {**base, CLUSTER_TYPE_LABEL: "management-cluster"},
-            ),
-            (
-                "management-cluster-v2",
-                {**base, CLUSTER_TYPE_LABEL: "management-cluster-v2"},
-            ),
-            ("service-cluster", {**base, CLUSTER_TYPE_LABEL: "service-cluster"}),
-            (
                 "missing version",
                 {key: value for key, value in base.items() if key != VERSION_LABEL},
             ),
@@ -218,6 +209,27 @@ class GeneratedTemplateTests(unittest.TestCase):
         for description, labels in cases:
             with self.subTest(description=description):
                 self.assertFalse(selector_matches(selector, labels))
+
+    def test_new_sss_includes_management_and_service_clusters(self):
+        """Include HCP cluster types with and without an OSD product label."""
+        name = "osd-machine-configuration-osd-aws-422"
+        cluster_types = (
+            "management-cluster",
+            "management-cluster-v2",
+            "service-cluster",
+        )
+        for cluster_type in cluster_types:
+            for product in (None, "osd"):
+                labels = {
+                    MANAGED_LABEL: "true",
+                    VERSION_LABEL: "4.22",
+                    CLUSTER_PLATFORM_LABEL: "aws",
+                    CLUSTER_TYPE_LABEL: cluster_type,
+                }
+                if product is not None:
+                    labels[PRODUCT_LABEL] = product
+                with self.subTest(cluster_type=cluster_type, product=product):
+                    self.assertEqual([name], self.matching_names(labels))
 
 
 if __name__ == "__main__":
