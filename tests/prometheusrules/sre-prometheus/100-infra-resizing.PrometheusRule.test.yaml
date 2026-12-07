@@ -1,0 +1,50 @@
+rule_files:
+  - deploy/sre-prometheus/100-infra-resizing.PrometheusRule.yaml
+
+evaluation_interval: 1m
+
+tests:
+  - name: one per-node resize alert firing for 1m
+    interval: 1m
+    input_series:
+      - series: 'ALERTS{alertname="cpu-InfraNodesNeedResizingSRE1h",alertstate="firing",severity="critical",namespace="openshift-monitoring",node="infra-0"}'
+        values: '1x10'
+    alert_rule_test:
+      - eval_time: 0m
+        alertname: InfraNodesNeedResizingSRE
+        exp_alerts: []
+      - eval_time: 2m
+        alertname: InfraNodesNeedResizingSRE
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              namespace: openshift-monitoring
+            exp_annotations:
+              message: "The cluster's infrastructure nodes need to be vertically scaled. At least N-1 infra nodes have exceeded resource utilization thresholds. See linked SOP for details."
+
+  - name: memory extreme alert also fires
+    interval: 1m
+    input_series:
+      - series: 'ALERTS{alertname="memory-InfraNodesExcessiveResourceConsumptionPerNodeSRE30m",alertstate="firing",severity="critical",namespace="openshift-monitoring",node="infra-1"}'
+        values: '1x10'
+    alert_rule_test:
+      - eval_time: 2m
+        alertname: InfraNodesNeedResizingSRE
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              namespace: openshift-monitoring
+            exp_annotations:
+              message: "The cluster's infrastructure nodes need to be vertically scaled. At least N-1 infra nodes have exceeded resource utilization thresholds. See linked SOP for details."
+
+  - name: pending or unrelated alerts do not fire
+    interval: 1m
+    input_series:
+      - series: 'ALERTS{alertname="cpu-InfraNodesNeedResizingSRE1h",alertstate="pending",severity="critical",namespace="openshift-monitoring",node="infra-0"}'
+        values: '1x10'
+      - series: 'ALERTS{alertname="KubeNodeNotReady",alertstate="firing",severity="warning",namespace="openshift-monitoring",node="infra-0"}'
+        values: '1x10'
+    alert_rule_test:
+      - eval_time: 5m
+        alertname: InfraNodesNeedResizingSRE
+        exp_alerts: []

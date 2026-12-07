@@ -1,0 +1,91 @@
+rule_files:
+  - deploy/sre-prometheus/100-excessive-memory.PrometheusRule.yaml
+
+evaluation_interval: 1m
+
+tests:
+  # 4GiB = 4294967296, 6GiB = 6442450944, 3GiB = 3221225472
+  - name: warning only between 3GiB and 5GiB
+    interval: 1m
+    input_series:
+      - series: 'container_memory_rss{namespace="openshift-etcd",pod="etcd-0",pod_name="etcd-0",container_name="etcd",container="etcd"}'
+        values: '4294967296x40'
+    alert_rule_test:
+      - eval_time: 29m
+        alertname: ExcessiveContainerMemoryWarningSRE
+        exp_alerts: []
+      - eval_time: 31m
+        alertname: ExcessiveContainerMemoryWarningSRE
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              namespace: openshift-etcd
+              pod: etcd-0
+              pod_name: etcd-0
+              container_name: etcd
+              container: etcd
+            exp_annotations:
+              message: System container openshift-etcd/etcd-0/etcd is using in excess of 3G of memory for over 30 minutes.
+      - eval_time: 31m
+        alertname: ExcessiveContainerMemoryCriticalSRE
+        exp_alerts: []
+
+  - name: critical and warning both fire above 5GiB
+    interval: 1m
+    input_series:
+      - series: 'container_memory_rss{namespace="openshift-etcd",pod="etcd-0",pod_name="etcd-0",container_name="etcd",container="etcd"}'
+        values: '6442450944x40'
+    alert_rule_test:
+      - eval_time: 29m
+        alertname: ExcessiveContainerMemoryCriticalSRE
+        exp_alerts: []
+      - eval_time: 31m
+        alertname: ExcessiveContainerMemoryCriticalSRE
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              namespace: openshift-etcd
+              pod: etcd-0
+              pod_name: etcd-0
+              container_name: etcd
+              container: etcd
+            exp_annotations:
+              message: System container openshift-etcd/etcd-0/etcd is using in excess of 5G of memory for over 30 minutes.
+      - eval_time: 31m
+        alertname: ExcessiveContainerMemoryWarningSRE
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              namespace: openshift-etcd
+              pod: etcd-0
+              pod_name: etcd-0
+              container_name: etcd
+              container: etcd
+            exp_annotations:
+              message: System container openshift-etcd/etcd-0/etcd is using in excess of 3G of memory for over 30 minutes.
+
+  - name: filtered out series do not fire
+    interval: 1m
+    input_series:
+      # exactly 3GiB is not above the threshold
+      - series: 'container_memory_rss{namespace="openshift-etcd",pod="etcd-0",pod_name="etcd-0",container_name="etcd"}'
+        values: '3221225472x40'
+      # customer namespace
+      - series: 'container_memory_rss{namespace="customer-app",pod="app-0",pod_name="app-0",container_name="app"}'
+        values: '6442450944x40'
+      # excluded namespace
+      - series: 'container_memory_rss{namespace="openshift-customer-monitoring",pod="m-0",pod_name="m-0",container_name="m"}'
+        values: '6442450944x40'
+      # excluded pod
+      - series: 'container_memory_rss{namespace="openshift-monitoring",pod="prometheus-k8s-0",pod_name="prometheus-k8s-0",container_name="prometheus"}'
+        values: '6442450944x40'
+      # pause container
+      - series: 'container_memory_rss{namespace="openshift-etcd",pod="etcd-0",pod_name="etcd-0",container_name="POD"}'
+        values: '6442450944x40'
+    alert_rule_test:
+      - eval_time: 35m
+        alertname: ExcessiveContainerMemoryWarningSRE
+        exp_alerts: []
+      - eval_time: 35m
+        alertname: ExcessiveContainerMemoryCriticalSRE
+        exp_alerts: []

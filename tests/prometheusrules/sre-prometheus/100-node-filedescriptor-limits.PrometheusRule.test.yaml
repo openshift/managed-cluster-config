@@ -1,0 +1,295 @@
+rule_files:
+  - deploy/sre-prometheus/100-node-filedescriptor-limits.PrometheusRule.yaml
+
+evaluation_interval: 1m
+
+tests:
+  - name: file descriptors at 90 percent on a control plane node for 15m
+    interval: 1m
+    input_series:
+      - series: 'node_filefd_allocated{job="node-exporter",instance="master-0"}'
+        values: '95x30'
+      - series: 'node_filefd_maximum{job="node-exporter",instance="master-0"}'
+        values: '100x30'
+      - series: 'kube_node_role{role="control-plane",node="master-0",job="kube-state-metrics"}'
+        values: '1x30'
+    alert_rule_test:
+      # The condition is true, but "for: 15m" has not passed yet.
+      - eval_time: 14m
+        alertname: ControlPlaneNodeFileDescriptorLimitSRE
+        exp_alerts: []
+      - eval_time: 16m
+        alertname: ControlPlaneNodeFileDescriptorLimitSRE
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              namespace: openshift-monitoring
+              instance: master-0
+              link: https://github.com/openshift/ops-sop/blob/master/v4/alerts/NodeFileDescriptorLimit.md
+            exp_annotations:
+              message: "Kernel is predicted to exhaust file descriptors limit soon."
+
+  - name: below the threshold or on a worker node does not fire
+    interval: 1m
+    input_series:
+      # 89 percent on a control plane node
+      - series: 'node_filefd_allocated{job="node-exporter",instance="master-1"}'
+        values: '89x30'
+      - series: 'node_filefd_maximum{job="node-exporter",instance="master-1"}'
+        values: '100x30'
+      - series: 'kube_node_role{role="master",node="master-1",job="kube-state-metrics"}'
+        values: '1x30'
+      # 95 percent on a worker node
+      - series: 'node_filefd_allocated{job="node-exporter",instance="worker-0"}'
+        values: '95x30'
+      - series: 'node_filefd_maximum{job="node-exporter",instance="worker-0"}'
+        values: '100x30'
+      - series: 'kube_node_role{role="worker",node="worker-0",job="kube-state-metrics"}'
+        values: '1x30'
+    alert_rule_test:
+      - eval_time: 20m
+        alertname: ControlPlaneNodeFileDescriptorLimitSRE
+        exp_alerts: []
+
+  - name: filesystem space filling up on a control plane node
+    interval: 1m
+    input_series:
+      # Free space drops 1MB a minute from 9%, so it is predicted to run out within 4h.
+      - series: 'node_filesystem_avail_bytes{job="node-exporter",instance="master-0",device="/dev/sda4",fstype="xfs",mountpoint="/var"}'
+        values: '90000000-1000000x70'
+      - series: 'node_filesystem_size_bytes{job="node-exporter",instance="master-0",device="/dev/sda4",fstype="xfs",mountpoint="/var"}'
+        values: '1000000000x70'
+      - series: 'node_filesystem_readonly{job="node-exporter",instance="master-0",device="/dev/sda4",fstype="xfs",mountpoint="/var"}'
+        values: '0x70'
+      - series: 'kube_node_role{role="control-plane",node="master-0",job="kube-state-metrics"}'
+        values: '1x70'
+    alert_rule_test:
+      # predict_linear needs two samples, so the alert is pending from 1m.
+      - eval_time: 59m
+        alertname: ControlPlaneNodeFilesystemSpaceFillingUp
+        exp_alerts: []
+      - eval_time: 62m
+        alertname: ControlPlaneNodeFilesystemSpaceFillingUp
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              namespace: openshift-monitoring
+              instance: master-0
+              job: node-exporter
+              device: /dev/sda4
+              fstype: xfs
+              mountpoint: /var
+            exp_annotations:
+              description: "Filesystem on /dev/sda4, mounted on /var, at master-0 has only 2.80% available space left and is filling up fast."
+              runbook_url: https://github.com/openshift/runbooks/blob/master/alerts/cluster-monitoring-operator/NodeFilesystemSpaceFillingUp.md
+              summary: Filesystem is predicted to run out of space within the next 4 hours.
+
+  - name: filesystem space stable, readonly or on a worker node does not fill up alert
+    interval: 1m
+    input_series:
+      # Low but not shrinking, so predict_linear is not negative.
+      - series: 'node_filesystem_avail_bytes{job="node-exporter",instance="master-0",device="/dev/sda4",fstype="xfs",mountpoint="/var"}'
+        values: '90000000x70'
+      - series: 'node_filesystem_size_bytes{job="node-exporter",instance="master-0",device="/dev/sda4",fstype="xfs",mountpoint="/var"}'
+        values: '1000000000x70'
+      - series: 'node_filesystem_readonly{job="node-exporter",instance="master-0",device="/dev/sda4",fstype="xfs",mountpoint="/var"}'
+        values: '0x70'
+      - series: 'kube_node_role{role="control-plane",node="master-0",job="kube-state-metrics"}'
+        values: '1x70'
+      # Shrinking on a worker node.
+      - series: 'node_filesystem_avail_bytes{job="node-exporter",instance="worker-0",device="/dev/sda4",fstype="xfs",mountpoint="/var"}'
+        values: '90000000-1000000x70'
+      - series: 'node_filesystem_size_bytes{job="node-exporter",instance="worker-0",device="/dev/sda4",fstype="xfs",mountpoint="/var"}'
+        values: '1000000000x70'
+      - series: 'node_filesystem_readonly{job="node-exporter",instance="worker-0",device="/dev/sda4",fstype="xfs",mountpoint="/var"}'
+        values: '0x70'
+      - series: 'kube_node_role{role="worker",node="worker-0",job="kube-state-metrics"}'
+        values: '1x70'
+    alert_rule_test:
+      - eval_time: 65m
+        alertname: ControlPlaneNodeFilesystemSpaceFillingUp
+        exp_alerts: []
+
+  - name: filesystem almost out of space on an infra node
+    interval: 1m
+    input_series:
+      - series: 'node_filesystem_avail_bytes{job="node-exporter",instance="infra-0",device="/dev/sda4",fstype="xfs",mountpoint="/var"}'
+        values: '20000000x50'
+      - series: 'node_filesystem_size_bytes{job="node-exporter",instance="infra-0",device="/dev/sda4",fstype="xfs",mountpoint="/var"}'
+        values: '1000000000x50'
+      - series: 'node_filesystem_readonly{job="node-exporter",instance="infra-0",device="/dev/sda4",fstype="xfs",mountpoint="/var"}'
+        values: '0x50'
+      - series: 'kube_node_role{role="infra",node="infra-0",job="kube-state-metrics"}'
+        values: '1x50'
+    alert_rule_test:
+      # The condition is true, but "for: 30m" has not passed yet.
+      - eval_time: 29m
+        alertname: ControlPlaneNodeFilesystemAlmostOutOfSpace
+        exp_alerts: []
+      - eval_time: 31m
+        alertname: ControlPlaneNodeFilesystemAlmostOutOfSpace
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              namespace: openshift-monitoring
+              instance: infra-0
+              job: node-exporter
+              device: /dev/sda4
+              fstype: xfs
+              mountpoint: /var
+            exp_annotations:
+              description: "Filesystem on /dev/sda4, mounted on /var, at infra-0 has only 2.00% available space left."
+              runbook_url: https://github.com/openshift/runbooks/blob/master/alerts/cluster-monitoring-operator/NodeFilesystemAlmostOutOfSpace.md
+              summary: Filesystem has less than 3% space left.
+
+  - name: filesystem space at 3 percent, readonly, ibmc mount or worker node does not fire
+    interval: 1m
+    input_series:
+      # Exactly 3 percent.
+      - series: 'node_filesystem_avail_bytes{job="node-exporter",instance="master-0",device="/dev/sda4",fstype="xfs",mountpoint="/var"}'
+        values: '30000000x50'
+      - series: 'node_filesystem_size_bytes{job="node-exporter",instance="master-0",device="/dev/sda4",fstype="xfs",mountpoint="/var"}'
+        values: '1000000000x50'
+      - series: 'node_filesystem_readonly{job="node-exporter",instance="master-0",device="/dev/sda4",fstype="xfs",mountpoint="/var"}'
+        values: '0x50'
+      # Read only.
+      - series: 'node_filesystem_avail_bytes{job="node-exporter",instance="master-0",device="/dev/sr0",fstype="iso9660",mountpoint="/mnt"}'
+        values: '1000000x50'
+      - series: 'node_filesystem_size_bytes{job="node-exporter",instance="master-0",device="/dev/sr0",fstype="iso9660",mountpoint="/mnt"}'
+        values: '1000000000x50'
+      - series: 'node_filesystem_readonly{job="node-exporter",instance="master-0",device="/dev/sr0",fstype="iso9660",mountpoint="/mnt"}'
+        values: '1x50'
+      # Excluded mount point.
+      - series: 'node_filesystem_avail_bytes{job="node-exporter",instance="master-0",device="s3fs",fstype="fuse.s3fs",mountpoint="/var/lib/ibmc-s3fs-bucket"}'
+        values: '1000000x50'
+      - series: 'node_filesystem_size_bytes{job="node-exporter",instance="master-0",device="s3fs",fstype="fuse.s3fs",mountpoint="/var/lib/ibmc-s3fs-bucket"}'
+        values: '1000000000x50'
+      - series: 'node_filesystem_readonly{job="node-exporter",instance="master-0",device="s3fs",fstype="fuse.s3fs",mountpoint="/var/lib/ibmc-s3fs-bucket"}'
+        values: '0x50'
+      - series: 'kube_node_role{role="control-plane",node="master-0",job="kube-state-metrics"}'
+        values: '1x50'
+      # Worker node at 2 percent.
+      - series: 'node_filesystem_avail_bytes{job="node-exporter",instance="worker-0",device="/dev/sda4",fstype="xfs",mountpoint="/var"}'
+        values: '20000000x50'
+      - series: 'node_filesystem_size_bytes{job="node-exporter",instance="worker-0",device="/dev/sda4",fstype="xfs",mountpoint="/var"}'
+        values: '1000000000x50'
+      - series: 'node_filesystem_readonly{job="node-exporter",instance="worker-0",device="/dev/sda4",fstype="xfs",mountpoint="/var"}'
+        values: '0x50'
+      - series: 'kube_node_role{role="worker",node="worker-0",job="kube-state-metrics"}'
+        values: '1x50'
+    alert_rule_test:
+      - eval_time: 40m
+        alertname: ControlPlaneNodeFilesystemAlmostOutOfSpace
+        exp_alerts: []
+
+  - name: filesystem inodes filling up on a control plane node
+    interval: 1m
+    input_series:
+      # Free inodes drop 2000 a minute from 19 percent.
+      - series: 'node_filesystem_files_free{job="node-exporter",instance="master-0",device="/dev/sda4",fstype="xfs",mountpoint="/var"}'
+        values: '190000-2000x70'
+      - series: 'node_filesystem_files{job="node-exporter",instance="master-0",device="/dev/sda4",fstype="xfs",mountpoint="/var"}'
+        values: '1000000x70'
+      - series: 'node_filesystem_readonly{job="node-exporter",instance="master-0",device="/dev/sda4",fstype="xfs",mountpoint="/var"}'
+        values: '0x70'
+      - series: 'kube_node_role{role="control-plane",node="master-0",job="kube-state-metrics"}'
+        values: '1x70'
+    alert_rule_test:
+      - eval_time: 59m
+        alertname: ControlPlaneNodeFilesystemFilesFillingUp
+        exp_alerts: []
+      - eval_time: 62m
+        alertname: ControlPlaneNodeFilesystemFilesFillingUp
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              namespace: openshift-monitoring
+              instance: master-0
+              job: node-exporter
+              device: /dev/sda4
+              fstype: xfs
+              mountpoint: /var
+            exp_annotations:
+              description: "Filesystem on /dev/sda4, mounted on /var, at master-0 has only 6.60% available inodes left and is filling up fast."
+              runbook_url: https://github.com/openshift/runbooks/blob/master/alerts/cluster-monitoring-operator/NodeFilesystemFilesFillingUp.md
+              summary: Filesystem is predicted to run out of inodes within the next 4 hours.
+
+  - name: inodes stable or on a worker node do not fill up alert
+    interval: 1m
+    input_series:
+      - series: 'node_filesystem_files_free{job="node-exporter",instance="master-0",device="/dev/sda4",fstype="xfs",mountpoint="/var"}'
+        values: '190000x70'
+      - series: 'node_filesystem_files{job="node-exporter",instance="master-0",device="/dev/sda4",fstype="xfs",mountpoint="/var"}'
+        values: '1000000x70'
+      - series: 'node_filesystem_readonly{job="node-exporter",instance="master-0",device="/dev/sda4",fstype="xfs",mountpoint="/var"}'
+        values: '0x70'
+      - series: 'kube_node_role{role="control-plane",node="master-0",job="kube-state-metrics"}'
+        values: '1x70'
+      - series: 'node_filesystem_files_free{job="node-exporter",instance="worker-0",device="/dev/sda4",fstype="xfs",mountpoint="/var"}'
+        values: '190000-2000x70'
+      - series: 'node_filesystem_files{job="node-exporter",instance="worker-0",device="/dev/sda4",fstype="xfs",mountpoint="/var"}'
+        values: '1000000x70'
+      - series: 'node_filesystem_readonly{job="node-exporter",instance="worker-0",device="/dev/sda4",fstype="xfs",mountpoint="/var"}'
+        values: '0x70'
+      - series: 'kube_node_role{role="worker",node="worker-0",job="kube-state-metrics"}'
+        values: '1x70'
+    alert_rule_test:
+      - eval_time: 65m
+        alertname: ControlPlaneNodeFilesystemFilesFillingUp
+        exp_alerts: []
+
+  - name: filesystem almost out of inodes on a control plane node
+    interval: 1m
+    input_series:
+      - series: 'node_filesystem_files_free{job="node-exporter",instance="master-0",device="/dev/sda4",fstype="xfs",mountpoint="/var"}'
+        values: '20000x80'
+      - series: 'node_filesystem_files{job="node-exporter",instance="master-0",device="/dev/sda4",fstype="xfs",mountpoint="/var"}'
+        values: '1000000x80'
+      - series: 'node_filesystem_readonly{job="node-exporter",instance="master-0",device="/dev/sda4",fstype="xfs",mountpoint="/var"}'
+        values: '0x80'
+      - series: 'kube_node_role{role="control-plane",node="master-0",job="kube-state-metrics"}'
+        values: '1x80'
+    alert_rule_test:
+      # The condition is true, but "for: 1h" has not passed yet.
+      - eval_time: 59m
+        alertname: ControlPlaneNodeFilesystemAlmostOutOfFiles
+        exp_alerts: []
+      - eval_time: 61m
+        alertname: ControlPlaneNodeFilesystemAlmostOutOfFiles
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              namespace: openshift-monitoring
+              instance: master-0
+              job: node-exporter
+              device: /dev/sda4
+              fstype: xfs
+              mountpoint: /var
+            exp_annotations:
+              description: "Filesystem on /dev/sda4, mounted on /var, at master-0 has only 2.00% available inodes left."
+              runbook_url: https://github.com/openshift/runbooks/blob/master/alerts/cluster-monitoring-operator/NodeFilesystemAlmostOutOfFiles.md
+              summary: Filesystem has less than 3% inodes left.
+
+  - name: inodes at 3 percent or on a worker node do not fire
+    interval: 1m
+    input_series:
+      - series: 'node_filesystem_files_free{job="node-exporter",instance="master-0",device="/dev/sda4",fstype="xfs",mountpoint="/var"}'
+        values: '30000x80'
+      - series: 'node_filesystem_files{job="node-exporter",instance="master-0",device="/dev/sda4",fstype="xfs",mountpoint="/var"}'
+        values: '1000000x80'
+      - series: 'node_filesystem_readonly{job="node-exporter",instance="master-0",device="/dev/sda4",fstype="xfs",mountpoint="/var"}'
+        values: '0x80'
+      - series: 'kube_node_role{role="control-plane",node="master-0",job="kube-state-metrics"}'
+        values: '1x80'
+      - series: 'node_filesystem_files_free{job="node-exporter",instance="worker-0",device="/dev/sda4",fstype="xfs",mountpoint="/var"}'
+        values: '20000x80'
+      - series: 'node_filesystem_files{job="node-exporter",instance="worker-0",device="/dev/sda4",fstype="xfs",mountpoint="/var"}'
+        values: '1000000x80'
+      - series: 'node_filesystem_readonly{job="node-exporter",instance="worker-0",device="/dev/sda4",fstype="xfs",mountpoint="/var"}'
+        values: '0x80'
+      - series: 'kube_node_role{role="worker",node="worker-0",job="kube-state-metrics"}'
+        values: '1x80'
+    alert_rule_test:
+      - eval_time: 70m
+        alertname: ControlPlaneNodeFilesystemAlmostOutOfFiles
+        exp_alerts: []

@@ -1,0 +1,79 @@
+rule_files:
+  - deploy/sre-prometheus/100-etcd-members-down.PrometheusRule.yaml
+
+evaluation_interval: 1m
+
+tests:
+  - name: upstream alert firing with 3 control plane nodes
+    interval: 1m
+    input_series:
+      # The upstream alert starts firing at 10m. This rule has no "for".
+      - series: 'ALERTS{alertname="etcdMembersDown",alertstate="firing",namespace="openshift-etcd",severity="critical",job="etcd"}'
+        values: '_x10 1x30'
+      - series: 'kube_node_role{role="control-plane",node="master-0",job="kube-state-metrics"}'
+        values: '1x40'
+      - series: 'kube_node_role{role="control-plane",node="master-1",job="kube-state-metrics"}'
+        values: '1x40'
+      - series: 'kube_node_role{role="control-plane",node="master-2",job="kube-state-metrics"}'
+        values: '1x40'
+    alert_rule_test:
+      - eval_time: 9m
+        alertname: etcdMembersDownSRE
+        exp_alerts: []
+      - eval_time: 12m
+        alertname: etcdMembersDownSRE
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              namespace: openshift-etcd
+            exp_annotations:
+              summary: etcd cluster members are down.
+              description: "etcdMembersDown is firing and the cluster has 3 or fewer control plane nodes, ruling out a ControlPlaneMachineSet scale-up as the cause."
+              runbook_url: https://github.com/openshift/ops-sop/blob/master/v4/alerts/etcdMembersDown.md
+
+  - name: fires when the node role metric is absent
+    interval: 1m
+    input_series:
+      - series: 'ALERTS{alertname="etcdMembersDown",alertstate="firing",namespace="openshift-etcd",severity="critical",job="etcd"}'
+        values: '1x20'
+    alert_rule_test:
+      - eval_time: 5m
+        alertname: etcdMembersDownSRE
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              namespace: openshift-etcd
+            exp_annotations:
+              summary: etcd cluster members are down.
+              description: "etcdMembersDown is firing and the cluster has 3 or fewer control plane nodes, ruling out a ControlPlaneMachineSet scale-up as the cause."
+              runbook_url: https://github.com/openshift/ops-sop/blob/master/v4/alerts/etcdMembersDown.md
+
+  - name: does not fire with 4 control plane nodes (CPMS scale-up)
+    interval: 1m
+    input_series:
+      - series: 'ALERTS{alertname="etcdMembersDown",alertstate="firing",namespace="openshift-etcd",severity="critical",job="etcd"}'
+        values: '1x20'
+      - series: 'kube_node_role{role="control-plane",node="master-0",job="kube-state-metrics"}'
+        values: '1x20'
+      - series: 'kube_node_role{role="control-plane",node="master-1",job="kube-state-metrics"}'
+        values: '1x20'
+      - series: 'kube_node_role{role="control-plane",node="master-2",job="kube-state-metrics"}'
+        values: '1x20'
+      - series: 'kube_node_role{role="control-plane",node="master-3",job="kube-state-metrics"}'
+        values: '1x20'
+    alert_rule_test:
+      - eval_time: 5m
+        alertname: etcdMembersDownSRE
+        exp_alerts: []
+
+  - name: does not fire when the upstream alert is only pending
+    interval: 1m
+    input_series:
+      - series: 'ALERTS{alertname="etcdMembersDown",alertstate="pending",namespace="openshift-etcd",severity="critical",job="etcd"}'
+        values: '1x20'
+      - series: 'kube_node_role{role="control-plane",node="master-0",job="kube-state-metrics"}'
+        values: '1x20'
+    alert_rule_test:
+      - eval_time: 5m
+        alertname: etcdMembersDownSRE
+        exp_alerts: []

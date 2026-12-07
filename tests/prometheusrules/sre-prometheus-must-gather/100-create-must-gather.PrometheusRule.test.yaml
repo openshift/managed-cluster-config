@@ -1,0 +1,74 @@
+rule_files:
+  - deploy/sre-prometheus-must-gather/100-create-must-gather.PrometheusRule.yaml
+
+evaluation_interval: 1m
+
+tests:
+  - name: critical alert firing in a platform namespace, cluster not updating, last update over 4h ago
+    interval: 1m
+    input_series:
+      - series: 'ALERTS{alertname="KubeAPIDown",alertstate="firing",severity="critical",namespace="openshift-kube-apiserver"}'
+        values: '1x40'
+      # cluster_version value is a timestamp. Negative puts it far enough in the past.
+      - series: 'cluster_version{type="completed",version="4.16.0"}'
+        values: '-20000x40'
+    alert_rule_test:
+      - eval_time: 14m
+        alertname: CreateMustGather
+        exp_alerts: []
+      - eval_time: 16m
+        alertname: CreateMustGather
+        exp_alerts:
+          - exp_labels:
+              severity: info
+              namespace: openshift-monitoring
+              route_to_cad: "true"
+            exp_annotations:
+              message: Create a must-gather for a non-silenced firing critical/error alert in a managed namespace
+              runbook_url: https://github.com/openshift/ops-sop/blob/master/v4/alerts/CreateMustGather.md
+              summary: 'This alert is a trigger for CAD to create a must-gather.'
+              description: This alert fires when a non-silenced critical or error alert is firing in a managed namespace. This alert is meant to trigger configuration-anomaly-detection to create a must-gather
+
+  - name: cluster is updating
+    interval: 1m
+    input_series:
+      - series: 'ALERTS{alertname="KubeAPIDown",alertstate="firing",severity="critical",namespace="openshift-kube-apiserver"}'
+        values: '1x40'
+      - series: 'cluster_version{type="completed",version="4.16.0"}'
+        values: '-20000x40'
+      - series: 'cluster_version{type="updating",version="4.16.1"}'
+        values: '1x40'
+    alert_rule_test:
+      - eval_time: 20m
+        alertname: CreateMustGather
+        exp_alerts: []
+
+  - name: cluster upgraded less than 4h ago
+    interval: 1m
+    input_series:
+      - series: 'ALERTS{alertname="KubeAPIDown",alertstate="firing",severity="critical",namespace="openshift-kube-apiserver"}'
+        values: '1x40'
+      - series: 'cluster_version{type="completed",version="4.16.0"}'
+        values: '0x40'
+    alert_rule_test:
+      - eval_time: 20m
+        alertname: CreateMustGather
+        exp_alerts: []
+
+  - name: warning severity, excluded namespace and excluded alertname do not fire
+    interval: 1m
+    input_series:
+      - series: 'ALERTS{alertname="KubeAPIDown",alertstate="firing",severity="warning",namespace="openshift-kube-apiserver"}'
+        values: '1x40'
+      - series: 'ALERTS{alertname="StorageDown",alertstate="firing",severity="critical",namespace="openshift-storage"}'
+        values: '1x40'
+      - series: 'ALERTS{alertname="Watchdog",alertstate="firing",severity="critical",namespace="openshift-monitoring"}'
+        values: '1x40'
+      - series: 'ALERTS{alertname="CustomerDown",alertstate="firing",severity="critical",namespace="customer-app"}'
+        values: '1x40'
+      - series: 'cluster_version{type="completed",version="4.16.0"}'
+        values: '-20000x40'
+    alert_rule_test:
+      - eval_time: 20m
+        alertname: CreateMustGather
+        exp_alerts: []

@@ -1,0 +1,42 @@
+rule_files:
+  - deploy/sre-prometheus/100-control-plan-leader-election-status.PrometheusRule.yaml
+
+evaluation_interval: 1m
+
+tests:
+  - name: no leader for longer than 10m
+    interval: 1m
+    input_series:
+      - series: 'leader_election_master_status{container="kube-scheduler",namespace="openshift-kube-scheduler",pod="openshift-kube-scheduler-ip-10-0-1-1",name="kube-scheduler"}'
+        values: '0x30'
+      - series: 'leader_election_master_status{container="kube-scheduler",namespace="openshift-kube-scheduler",pod="openshift-kube-scheduler-ip-10-0-1-2",name="kube-scheduler"}'
+        values: '0x30'
+    alert_rule_test:
+      - eval_time: 9m
+        alertname: ControlPlaneLeaderElectionFailingSRE
+        exp_alerts: []
+      # Sum by container, so the pod series collapse into one alert.
+      - eval_time: 11m
+        alertname: ControlPlaneLeaderElectionFailingSRE
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              namespace: openshift-monitoring
+              container: kube-scheduler
+            exp_annotations:
+              message: "Control plane has failing leader election for 10 minutes and should be scaled to support cluster."
+              link: https://github.com/openshift/ops-sop/blob/master/v4/alerts/ControlPlaneLeaderElectionFailingSRE.md
+
+  - name: one pod holds the lease, or container is not watched
+    interval: 1m
+    input_series:
+      - series: 'leader_election_master_status{container="kube-controller-manager",namespace="openshift-kube-controller-manager",pod="kube-controller-manager-ip-10-0-1-1",name="kube-controller-manager"}'
+        values: '1x30'
+      - series: 'leader_election_master_status{container="kube-controller-manager",namespace="openshift-kube-controller-manager",pod="kube-controller-manager-ip-10-0-1-2",name="kube-controller-manager"}'
+        values: '0x30'
+      - series: 'leader_election_master_status{container="other",namespace="openshift-other",pod="other-0",name="other"}'
+        values: '0x30'
+    alert_rule_test:
+      - eval_time: 20m
+        alertname: ControlPlaneLeaderElectionFailingSRE
+        exp_alerts: []

@@ -1,0 +1,69 @@
+rule_files:
+  - deploy/sre-prometheus/100-kube-scheduler-missing-on-node.yaml
+
+evaluation_interval: 1m
+
+tests:
+  - name: scheduler pod missing on a master node for 60m
+    interval: 1m
+    input_series:
+      # cluster:master_nodes is a platform recording rule, so it is an input here.
+      - series: 'cluster:master_nodes{node="master-0",label_node_role_kubernetes_io_master=""}'
+        values: '1x80'
+      - series: 'cluster:master_nodes{node="master-1",label_node_role_kubernetes_io_master=""}'
+        values: '1x80'
+      - series: 'kube_pod_info{namespace="openshift-kube-scheduler",pod="openshift-kube-scheduler-master-0",node="master-0",job="kube-state-metrics"}'
+        values: '1x80'
+      # A guard pod does not count as the scheduler.
+      - series: 'kube_pod_info{namespace="openshift-kube-scheduler",pod="openshift-kube-scheduler-guard-master-1",node="master-1",job="kube-state-metrics"}'
+        values: '1x80'
+    alert_rule_test:
+      # The condition is true, but "for: 60m" has not passed yet.
+      - eval_time: 59m
+        alertname: KubeSchedulerMissingOnNode60Minutes
+        exp_alerts: []
+      - eval_time: 61m
+        alertname: KubeSchedulerMissingOnNode60Minutes
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              maturity: immature
+              source: https://issues.redhat.com/browse/OSD-13647
+              link: https://github.com/openshift/ops-sop/blob/master/v4/alerts/StaticPodMissing.md
+              namespace: openshift-kube-scheduler
+              node: master-1
+            exp_annotations:
+              message: Static pod kube-scheduler is not running on node master-1 for 60 minutes.
+
+  - name: scheduler pod running on every master node does not fire
+    interval: 1m
+    input_series:
+      - series: 'cluster:master_nodes{node="master-0",label_node_role_kubernetes_io_master=""}'
+        values: '1x80'
+      - series: 'kube_pod_info{namespace="openshift-kube-scheduler",pod="openshift-kube-scheduler-master-0",node="master-0",job="kube-state-metrics"}'
+        values: '1x80'
+    alert_rule_test:
+      - eval_time: 65m
+        alertname: KubeSchedulerMissingOnNode60Minutes
+        exp_alerts: []
+
+  - name: scheduler pod in another namespace does not count
+    interval: 1m
+    input_series:
+      - series: 'cluster:master_nodes{node="master-0",label_node_role_kubernetes_io_master=""}'
+        values: '1x80'
+      - series: 'kube_pod_info{namespace="customer-app",pod="openshift-kube-scheduler-master-0",node="master-0",job="kube-state-metrics"}'
+        values: '1x80'
+    alert_rule_test:
+      - eval_time: 61m
+        alertname: KubeSchedulerMissingOnNode60Minutes
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              maturity: immature
+              source: https://issues.redhat.com/browse/OSD-13647
+              link: https://github.com/openshift/ops-sop/blob/master/v4/alerts/StaticPodMissing.md
+              namespace: openshift-kube-scheduler
+              node: master-0
+            exp_annotations:
+              message: Static pod kube-scheduler is not running on node master-0 for 60 minutes.

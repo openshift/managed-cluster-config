@@ -1,0 +1,68 @@
+rule_files:
+  - deploy/sre-prometheus/100-alertmanager-silence-active.PrometheusRule.yaml
+
+evaluation_interval: 1m
+
+tests:
+  - name: active silences for longer than 15m
+    interval: 1m
+    input_series:
+      - series: 'alertmanager_silences{state="active",namespace="openshift-monitoring",pod="alertmanager-main-0",instance="10.128.2.10:9095",job="alertmanager-main",service="alertmanager-main",endpoint="web",container="kube-rbac-proxy"}'
+        values: '1x40'
+      - series: 'alertmanager_silences{state="active",namespace="openshift-monitoring",pod="alertmanager-main-1",instance="10.129.2.11:9095",job="alertmanager-main",service="alertmanager-main",endpoint="web",container="kube-rbac-proxy"}'
+        values: '1x40'
+    alert_rule_test:
+      # The condition is true, but "for: 15m" has not passed yet.
+      - eval_time: 14m
+        alertname: AlertmanagerSilencesActiveSRE
+        exp_alerts: []
+      - eval_time: 16m
+        alertname: AlertmanagerSilencesActiveSRE
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              namespace: openshift-monitoring
+            exp_annotations:
+              message: Active AlertManager silences have been detected on the cluster for the last 15 minutes. As a result, active alerts may potentially not be being reported back.
+
+  - name: no active silences does not fire
+    interval: 1m
+    input_series:
+      - series: 'alertmanager_silences{state="active",namespace="openshift-monitoring",pod="alertmanager-main-0",instance="10.128.2.10:9095",job="alertmanager-main"}'
+        values: '0x40'
+      - series: 'alertmanager_silences{state="expired",namespace="openshift-monitoring",pod="alertmanager-main-0",instance="10.128.2.10:9095",job="alertmanager-main"}'
+        values: '5x40'
+    alert_rule_test:
+      - eval_time: 20m
+        alertname: AlertmanagerSilencesActiveSRE
+        exp_alerts: []
+
+  - name: silences in another namespace do not fire
+    interval: 1m
+    input_series:
+      - series: 'alertmanager_silences{state="active",namespace="customer-monitoring",pod="alertmanager-0",instance="10.128.2.10:9095",job="alertmanager"}'
+        values: '1x40'
+    alert_rule_test:
+      - eval_time: 20m
+        alertname: AlertmanagerSilencesActiveSRE
+        exp_alerts: []
+
+  - name: alert still fires during a cluster upgrade
+    # The rule means to suppress the alert while cluster_version{type="updating"}
+    # exists, but "unless" matches on all labels. The left side keeps "namespace"
+    # and the right side has none, so nothing is suppressed.
+    interval: 1m
+    input_series:
+      - series: 'alertmanager_silences{state="active",namespace="openshift-monitoring",pod="alertmanager-main-0",instance="10.128.2.10:9095",job="alertmanager-main"}'
+        values: '1x40'
+      - series: 'cluster_version{type="updating",version="4.16.5",from_version="4.16.4",job="cluster-version-operator"}'
+        values: '1x40'
+    alert_rule_test:
+      - eval_time: 20m
+        alertname: AlertmanagerSilencesActiveSRE
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              namespace: openshift-monitoring
+            exp_annotations:
+              message: Active AlertManager silences have been detected on the cluster for the last 15 minutes. As a result, active alerts may potentially not be being reported back.

@@ -1,0 +1,43 @@
+rule_files:
+  - deploy/sre-prometheus/100-elasticsearch-jobs.PrometheusRule.yaml
+
+evaluation_interval: 1m
+
+tests:
+  - name: elasticsearch job failed twice in openshift-logging
+    interval: 1m
+    input_series:
+      - series: 'kube_job_failed{job="kube-state-metrics",namespace="openshift-logging",job_name="elasticsearch-delete-app",condition="true",instance="ksm:8443"}'
+        values: '2x30'
+    alert_rule_test:
+      # "for: 15m" has not passed yet.
+      - eval_time: 14m
+        alertname: ElasticsearchJobFailedSRE
+        exp_alerts: []
+      - eval_time: 16m
+        alertname: ElasticsearchJobFailedSRE
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              namespace: openshift-logging
+              job: kube-state-metrics
+              job_name: elasticsearch-delete-app
+              condition: "true"
+              instance: ksm:8443
+            exp_annotations:
+              message: Elasticsearch job elasticsearch-delete-app has failed 2 or more times in the last 15 minutes in namespace openshift-logging.
+
+  - name: a single failure, another namespace or another job name does not fire
+    interval: 1m
+    input_series:
+      # Exactly at the threshold (> 1).
+      - series: 'kube_job_failed{job="kube-state-metrics",namespace="openshift-logging",job_name="elasticsearch-delete-app",condition="true",instance="ksm:8443"}'
+        values: '1x30'
+      - series: 'kube_job_failed{job="kube-state-metrics",namespace="customer-app",job_name="elasticsearch-delete-app",condition="true",instance="ksm:8443"}'
+        values: '2x30'
+      - series: 'kube_job_failed{job="kube-state-metrics",namespace="openshift-logging",job_name="curator",condition="true",instance="ksm:8443"}'
+        values: '2x30'
+    alert_rule_test:
+      - eval_time: 20m
+        alertname: ElasticsearchJobFailedSRE
+        exp_alerts: []

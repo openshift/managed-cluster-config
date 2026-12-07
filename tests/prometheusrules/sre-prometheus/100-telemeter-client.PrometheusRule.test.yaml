@@ -1,0 +1,27 @@
+rule_files:
+  - deploy/sre-prometheus/100-telemeter-client.PrometheusRule.yaml
+
+evaluation_interval: 5m
+
+# The threshold is 16.12 - 0.1 = 16.02, but the left side is a ratio between
+# 0 and 1. The alert cannot fire, so there is no firing case here.
+tests:
+  - name: every request fails and the alert still does not fire
+    interval: 5m
+    input_series:
+      - series: 'metricsclient_request_send{job="telemeter-client",status_code="500",namespace="openshift-monitoring"}'
+        values: '0+1x100'
+    alert_rule_test:
+      - eval_time: 3h
+        alertname: MetricsClientSendFailingSRE
+        exp_alerts: []
+
+  - name: healthy requests do not fire
+    interval: 5m
+    input_series:
+      - series: 'metricsclient_request_send{job="telemeter-client",status_code="200",namespace="openshift-monitoring"}'
+        values: '0+1x100'
+    alert_rule_test:
+      - eval_time: 3h
+        alertname: MetricsClientSendFailingSRE
+        exp_alerts: []

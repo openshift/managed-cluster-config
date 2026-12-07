@@ -1,0 +1,70 @@
+rule_files:
+  - deploy/sre-prometheus/100-platform-metrics-retention.yaml
+
+# Retention in days is capacity / (1.2 * 86400 * samples/s * bytes per sample).
+# The inputs give 1000 samples/s at 1.5 bytes per sample, which is about
+# 155.5MB a day. rate() over 1d needs a full day of samples, so the alert
+# only becomes true after about 15h, and fires 60m later.
+evaluation_interval: 5m
+
+tests:
+  - name: pvc holds less than 5 days of metrics
+    interval: 5m
+    input_series:
+      - series: 'kubelet_volume_stats_capacity_bytes{namespace="openshift-monitoring",persistentvolumeclaim="prometheus-data-prometheus-k8s-0",job="kubelet",instance="10.0.1.1:10250"}'
+        values: '500000000x400'
+      - series: 'prometheus_tsdb_head_samples_appended_total{type="float",pod="prometheus-k8s-0",namespace="openshift-monitoring"}'
+        values: '0+300000x400'
+      - series: 'prometheus_tsdb_compaction_chunk_size_bytes_sum{pod="prometheus-k8s-0",namespace="openshift-monitoring"}'
+        values: '0+450000x400'
+      - series: 'prometheus_tsdb_compaction_chunk_samples_sum{pod="prometheus-k8s-0",namespace="openshift-monitoring"}'
+        values: '0+300000x400'
+    alert_rule_test:
+      - eval_time: 12h
+        alertname: ShortEstimatedMetricsRetentionSRE
+        exp_alerts: []
+      - eval_time: 24h
+        alertname: ShortEstimatedMetricsRetentionSRE
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              namespace: openshift-monitoring
+              persistentvolumeclaim: prometheus-data-prometheus-k8s-0
+              pod: prometheus-k8s-0
+              job: kubelet
+              instance: 10.0.1.1:10250
+            exp_annotations:
+              description: A Prometheus PVC can only store an estimate of less than 5 days of metrics.
+              summary: Estimated metrics retention low on a prometheus PVC
+
+  - name: pvc holds more than 5 days of metrics
+    interval: 5m
+    input_series:
+      - series: 'kubelet_volume_stats_capacity_bytes{namespace="openshift-monitoring",persistentvolumeclaim="prometheus-data-prometheus-k8s-0",job="kubelet",instance="10.0.1.1:10250"}'
+        values: '1000000000x400'
+      - series: 'prometheus_tsdb_head_samples_appended_total{type="float",pod="prometheus-k8s-0",namespace="openshift-monitoring"}'
+        values: '0+300000x400'
+      - series: 'prometheus_tsdb_compaction_chunk_size_bytes_sum{pod="prometheus-k8s-0",namespace="openshift-monitoring"}'
+        values: '0+450000x400'
+      - series: 'prometheus_tsdb_compaction_chunk_samples_sum{pod="prometheus-k8s-0",namespace="openshift-monitoring"}'
+        values: '0+300000x400'
+    alert_rule_test:
+      - eval_time: 24h
+        alertname: ShortEstimatedMetricsRetentionSRE
+        exp_alerts: []
+
+  - name: small pvc that is not a prometheus-k8s volume does not fire
+    interval: 5m
+    input_series:
+      - series: 'kubelet_volume_stats_capacity_bytes{namespace="customer-app",persistentvolumeclaim="data-db-0",job="kubelet",instance="10.0.1.1:10250"}'
+        values: '500000000x400'
+      - series: 'prometheus_tsdb_head_samples_appended_total{type="float",pod="prometheus-k8s-0",namespace="openshift-monitoring"}'
+        values: '0+300000x400'
+      - series: 'prometheus_tsdb_compaction_chunk_size_bytes_sum{pod="prometheus-k8s-0",namespace="openshift-monitoring"}'
+        values: '0+450000x400'
+      - series: 'prometheus_tsdb_compaction_chunk_samples_sum{pod="prometheus-k8s-0",namespace="openshift-monitoring"}'
+        values: '0+300000x400'
+    alert_rule_test:
+      - eval_time: 24h
+        alertname: ShortEstimatedMetricsRetentionSRE
+        exp_alerts: []

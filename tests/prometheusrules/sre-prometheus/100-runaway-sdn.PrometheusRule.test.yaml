@@ -1,0 +1,70 @@
+rule_files:
+  - deploy/sre-prometheus/100-runaway-sdn.PrometheusRule.yaml
+
+evaluation_interval: 1m
+
+tests:
+  - name: sdn over 8GB with pods stuck in ContainerCreating for 10m
+    interval: 1m
+    input_series:
+      - series: 'kube_pod_container_status_waiting_reason{namespace="customer-app",pod="app-1",container="app",reason="ContainerCreating",job="kube-state-metrics"}'
+        values: '1x30'
+      - series: 'kube_pod_info{namespace="customer-app",pod="app-1",node="ip-10-0-1-1",job="kube-state-metrics"}'
+        values: '1x30'
+      - series: 'container_memory_usage_bytes{namespace="openshift-sdn",pod="sdn-abcde",node="ip-10-0-1-1",container="sdn"}'
+        values: '9000000000x30'
+    alert_rule_test:
+      - eval_time: 9m
+        alertname: RunawaySDNPreventingContainerCreationSRE
+        exp_alerts: []
+      - eval_time: 11m
+        alertname: RunawaySDNPreventingContainerCreationSRE
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              namespace: openshift-monitoring
+              node: ip-10-0-1-1
+            exp_annotations:
+              description: "SDN is consuming excessive memory rendering ip-10-0-1-1 unusable. The SDN pod on this node may need to be cycled or the node may need to be replaced until OCPBUGS-773 or RHOCPPRIO-33 is addressed."
+
+  - name: sdn memory at or below 8GB does not fire
+    interval: 1m
+    input_series:
+      - series: 'kube_pod_container_status_waiting_reason{namespace="customer-app",pod="app-1",container="app",reason="ContainerCreating",job="kube-state-metrics"}'
+        values: '1x30'
+      - series: 'kube_pod_info{namespace="customer-app",pod="app-1",node="ip-10-0-1-1",job="kube-state-metrics"}'
+        values: '1x30'
+      - series: 'container_memory_usage_bytes{namespace="openshift-sdn",pod="sdn-abcde",node="ip-10-0-1-1",container="sdn"}'
+        values: '8000000000x30'
+    alert_rule_test:
+      - eval_time: 20m
+        alertname: RunawaySDNPreventingContainerCreationSRE
+        exp_alerts: []
+
+  - name: high sdn memory without stuck pods does not fire
+    interval: 1m
+    input_series:
+      - series: 'kube_pod_container_status_waiting_reason{namespace="customer-app",pod="app-1",container="app",reason="ContainerCreating",job="kube-state-metrics"}'
+        values: '0x30'
+      - series: 'kube_pod_info{namespace="customer-app",pod="app-1",node="ip-10-0-1-1",job="kube-state-metrics"}'
+        values: '1x30'
+      - series: 'container_memory_usage_bytes{namespace="openshift-sdn",pod="sdn-abcde",node="ip-10-0-1-1",container="sdn"}'
+        values: '9000000000x30'
+    alert_rule_test:
+      - eval_time: 20m
+        alertname: RunawaySDNPreventingContainerCreationSRE
+        exp_alerts: []
+
+  - name: high memory outside openshift-sdn does not fire
+    interval: 1m
+    input_series:
+      - series: 'kube_pod_container_status_waiting_reason{namespace="customer-app",pod="app-1",container="app",reason="ContainerCreating",job="kube-state-metrics"}'
+        values: '1x30'
+      - series: 'kube_pod_info{namespace="customer-app",pod="app-1",node="ip-10-0-1-1",job="kube-state-metrics"}'
+        values: '1x30'
+      - series: 'container_memory_usage_bytes{namespace="customer-app",pod="app-2",node="ip-10-0-1-1",container="app"}'
+        values: '9000000000x30'
+    alert_rule_test:
+      - eval_time: 20m
+        alertname: RunawaySDNPreventingContainerCreationSRE
+        exp_alerts: []

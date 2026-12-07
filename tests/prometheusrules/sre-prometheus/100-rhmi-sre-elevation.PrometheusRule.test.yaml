@@ -1,0 +1,42 @@
+rule_files:
+  - deploy/sre-prometheus/100-rhmi-sre-elevation.PrometheusRule.yaml
+
+evaluation_interval: 1m
+
+tests:
+  - name: RHMI SRE is in the cluster admin group for more than 2 hours
+    interval: 1m
+    input_series:
+      - series: 'openshift_group_user_account{group="layered-sre-cluster-admins",user="alice",job="openshift-state-metrics"}'
+        values: '1x200'
+      # Not a member (value 0) and a different group.
+      - series: 'openshift_group_user_account{group="layered-sre-cluster-admins",user="bob",job="openshift-state-metrics"}'
+        values: '0x200'
+      - series: 'openshift_group_user_account{group="dedicated-admins",user="carol",job="openshift-state-metrics"}'
+        values: '1x200'
+    alert_rule_test:
+      # "for: 130m" has not passed yet.
+      - eval_time: 129m
+        alertname: ElevatingClusterAdminRHMISRE
+        exp_alerts: []
+      - eval_time: 131m
+        alertname: ElevatingClusterAdminRHMISRE
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              namespace: redhat-rhmi
+              group: layered-sre-cluster-admins
+              user: alice
+              job: openshift-state-metrics
+            exp_annotations:
+              message: RHMI SRE "alice" elevated to cluster-admin(layered-sre-cluster-admins) more than 2 hours.
+
+  - name: elevation removed before 130m does not fire
+    interval: 1m
+    input_series:
+      - series: 'openshift_group_user_account{group="layered-sre-cluster-admins",user="alice",job="openshift-state-metrics"}'
+        values: '1x100 stale'
+    alert_rule_test:
+      - eval_time: 140m
+        alertname: ElevatingClusterAdminRHMISRE
+        exp_alerts: []

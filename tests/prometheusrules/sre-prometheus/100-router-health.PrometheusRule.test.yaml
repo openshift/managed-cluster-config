@@ -1,0 +1,79 @@
+rule_files:
+  - deploy/sre-prometheus/100-router-health.PrometheusRule.yaml
+
+evaluation_interval: 1m
+
+# These alerts have no "for" and no annotations.
+tests:
+  - name: 20% of router replicas ready fires both alerts
+    interval: 1m
+    input_series:
+      - series: 'kube_replicationcontroller_status_ready_replicas{namespace="default",replicationcontroller="router-1",job="kube-state-metrics"}'
+        values: '2x30'
+      - series: 'kube_replicationcontroller_status_replicas{namespace="default",replicationcontroller="router-1",job="kube-state-metrics"}'
+        values: '10x30'
+    alert_rule_test:
+      - eval_time: 5m
+        alertname: RouterAvailabilityLT50PctSRE
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              namespace: openshift-monitoring
+              replicationcontroller: router-1
+      - eval_time: 5m
+        alertname: RouterAvailabilityLT30PctSRE
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              namespace: openshift-monitoring
+              replicationcontroller: router-1
+
+  - name: 40% of router replicas ready fires only the 50% alert
+    interval: 1m
+    input_series:
+      - series: 'kube_replicationcontroller_status_ready_replicas{namespace="default",replicationcontroller="router-1",job="kube-state-metrics"}'
+        values: '4x30'
+      - series: 'kube_replicationcontroller_status_replicas{namespace="default",replicationcontroller="router-1",job="kube-state-metrics"}'
+        values: '10x30'
+    alert_rule_test:
+      - eval_time: 5m
+        alertname: RouterAvailabilityLT50PctSRE
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              namespace: openshift-monitoring
+              replicationcontroller: router-1
+      - eval_time: 5m
+        alertname: RouterAvailabilityLT30PctSRE
+        exp_alerts: []
+
+  - name: healthy, boundary, zero replicas, other namespace and other name do not fire
+    interval: 1m
+    input_series:
+      # 50% is not less than 50%.
+      - series: 'kube_replicationcontroller_status_ready_replicas{namespace="default",replicationcontroller="router-1",job="kube-state-metrics"}'
+        values: '5x30'
+      - series: 'kube_replicationcontroller_status_replicas{namespace="default",replicationcontroller="router-1",job="kube-state-metrics"}'
+        values: '10x30'
+      # No desired replicas.
+      - series: 'kube_replicationcontroller_status_ready_replicas{namespace="default",replicationcontroller="router-2",job="kube-state-metrics"}'
+        values: '0x30'
+      - series: 'kube_replicationcontroller_status_replicas{namespace="default",replicationcontroller="router-2",job="kube-state-metrics"}'
+        values: '0x30'
+      # Not in the default namespace.
+      - series: 'kube_replicationcontroller_status_ready_replicas{namespace="customer-app",replicationcontroller="router-1",job="kube-state-metrics"}'
+        values: '0x30'
+      - series: 'kube_replicationcontroller_status_replicas{namespace="customer-app",replicationcontroller="router-1",job="kube-state-metrics"}'
+        values: '10x30'
+      # Name does not match router.?-.*
+      - series: 'kube_replicationcontroller_status_ready_replicas{namespace="default",replicationcontroller="registry-1",job="kube-state-metrics"}'
+        values: '0x30'
+      - series: 'kube_replicationcontroller_status_replicas{namespace="default",replicationcontroller="registry-1",job="kube-state-metrics"}'
+        values: '10x30'
+    alert_rule_test:
+      - eval_time: 5m
+        alertname: RouterAvailabilityLT50PctSRE
+        exp_alerts: []
+      - eval_time: 5m
+        alertname: RouterAvailabilityLT30PctSRE
+        exp_alerts: []

@@ -1,0 +1,142 @@
+rule_files:
+  - deploy/sre-prometheus/100-managed-velero-operator.PrometheusRule.yaml
+
+# time() is the eval_time in seconds. Each alert fires when the last
+# successful backup is older than its period plus 600s.
+evaluation_interval: 10m
+
+tests:
+  - name: VeleroHourlyObjectBackupsMissedConsecutively when no backup for longer than the limit
+    interval: 10m
+    input_series:
+      - series: 'velero_backup_last_successful_timestamp{namespace="openshift-velero",schedule="hourly-object-backup",job="velero-metrics",instance="10.0.0.5:8085"}'
+        values: '0x120'
+      - series: 'kube_deployment_created{namespace="openshift-velero",deployment="velero"}'
+        values: '0x120'
+    alert_rule_test:
+      # Exactly at the limit (11400s); the rule uses ">".
+      - eval_time: 190m
+        alertname: VeleroHourlyObjectBackupsMissedConsecutively
+        exp_alerts: []
+      - eval_time: 200m
+        alertname: VeleroHourlyObjectBackupsMissedConsecutively
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              namespace: openshift-velero
+              schedule: hourly-object-backup
+              job: velero-metrics
+              instance: 10.0.0.5:8085
+            exp_annotations:
+              message: Consecutive hourly Velero backups have not successfully completed
+
+  - name: VeleroHourlyObjectBackupsMissedConsecutively does not fire when backups succeed
+    interval: 10m
+    input_series:
+      # The timestamp advances with time, so the backup is always fresh.
+      - series: 'velero_backup_last_successful_timestamp{namespace="openshift-velero",schedule="hourly-object-backup",job="velero-metrics",instance="10.0.0.5:8085"}'
+        values: '0+600x120'
+      - series: 'kube_deployment_created{namespace="openshift-velero",deployment="velero"}'
+        values: '0x120'
+    alert_rule_test:
+      - eval_time: 200m
+        alertname: VeleroHourlyObjectBackupsMissedConsecutively
+        exp_alerts: []
+
+  - name: VeleroDailyFullBackupMissed when no backup for longer than the limit
+    interval: 10m
+    input_series:
+      - series: 'velero_backup_last_successful_timestamp{namespace="openshift-velero",schedule="daily-full-backup",job="velero-metrics",instance="10.0.0.5:8085"}'
+        values: '0x160'
+      - series: 'kube_deployment_created{namespace="openshift-velero",deployment="velero"}'
+        values: '0x160'
+    alert_rule_test:
+      # Exactly at the limit (87000s); the rule uses ">".
+      - eval_time: 1450m
+        alertname: VeleroDailyFullBackupMissed
+        exp_alerts: []
+      - eval_time: 1460m
+        alertname: VeleroDailyFullBackupMissed
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              namespace: openshift-velero
+              schedule: daily-full-backup
+              job: velero-metrics
+              instance: 10.0.0.5:8085
+            exp_annotations:
+              message: The daily Velero backup has not successfully completed
+
+  - name: VeleroDailyFullBackupMissed does not fire when backups succeed
+    interval: 10m
+    input_series:
+      # The timestamp advances with time, so the backup is always fresh.
+      - series: 'velero_backup_last_successful_timestamp{namespace="openshift-velero",schedule="daily-full-backup",job="velero-metrics",instance="10.0.0.5:8085"}'
+        values: '0+600x160'
+      - series: 'kube_deployment_created{namespace="openshift-velero",deployment="velero"}'
+        values: '0x160'
+    alert_rule_test:
+      - eval_time: 1460m
+        alertname: VeleroDailyFullBackupMissed
+        exp_alerts: []
+
+  - name: VeleroWeeklyFullBackupMissed when no backup for longer than the limit
+    interval: 10m
+    input_series:
+      - series: 'velero_backup_last_successful_timestamp{namespace="openshift-velero",schedule="weekly-full-backup",job="velero-metrics",instance="10.0.0.5:8085"}'
+        values: '0x1020'
+      - series: 'kube_deployment_created{namespace="openshift-velero",deployment="velero"}'
+        values: '0x1020'
+    alert_rule_test:
+      # Exactly at the limit (605400s); the rule uses ">".
+      - eval_time: 10090m
+        alertname: VeleroWeeklyFullBackupMissed
+        exp_alerts: []
+      - eval_time: 10100m
+        alertname: VeleroWeeklyFullBackupMissed
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              namespace: openshift-velero
+              schedule: weekly-full-backup
+              job: velero-metrics
+              instance: 10.0.0.5:8085
+            exp_annotations:
+              message: The weekly Velero backup has not successfully completed
+
+  - name: VeleroWeeklyFullBackupMissed does not fire when backups succeed
+    interval: 10m
+    input_series:
+      # The timestamp advances with time, so the backup is always fresh.
+      - series: 'velero_backup_last_successful_timestamp{namespace="openshift-velero",schedule="weekly-full-backup",job="velero-metrics",instance="10.0.0.5:8085"}'
+        values: '0+600x1020'
+      - series: 'kube_deployment_created{namespace="openshift-velero",deployment="velero"}'
+        values: '0x1020'
+    alert_rule_test:
+      - eval_time: 10100m
+        alertname: VeleroWeeklyFullBackupMissed
+        exp_alerts: []
+
+  - name: a deployment created recently resets the clock for VeleroHourlyObjectBackupsMissedConsecutively
+    interval: 10m
+    input_series:
+      - series: 'velero_backup_last_successful_timestamp{namespace="openshift-velero",schedule="hourly-object-backup",job="velero-metrics",instance="10.0.0.5:8085"}'
+        values: '0x200'
+      # Created at 1000m (60000s); the limit is measured from then.
+      - series: 'kube_deployment_created{namespace="openshift-velero",deployment="velero"}'
+        values: '60000x200'
+    alert_rule_test:
+      - eval_time: 1180m
+        alertname: VeleroHourlyObjectBackupsMissedConsecutively
+        exp_alerts: []
+      - eval_time: 1200m
+        alertname: VeleroHourlyObjectBackupsMissedConsecutively
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              namespace: openshift-velero
+              schedule: hourly-object-backup
+              job: velero-metrics
+              instance: 10.0.0.5:8085
+            exp_annotations:
+              message: Consecutive hourly Velero backups have not successfully completed
