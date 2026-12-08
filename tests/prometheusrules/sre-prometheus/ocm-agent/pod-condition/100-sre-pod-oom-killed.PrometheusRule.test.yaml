@@ -1,0 +1,70 @@
+rule_files:
+  - deploy/sre-prometheus/ocm-agent/pod-condition/100-sre-pod-oom-killed.PrometheusRule.yaml
+
+evaluation_interval: 1m
+
+tests:
+  - name: a recent OOMKilled container fires after 1m
+    interval: 1m
+    input_series:
+      - series: 'kube_pod_container_status_last_terminated_reason{reason="OOMKilled",namespace="customer-app",pod="api-123"}'
+        values: '1x2'
+      - series: 'kube_pod_container_status_last_terminated_timestamp{namespace="customer-app",pod="api-123"}'
+        values: '0x2'
+    alert_rule_test:
+      - eval_time: 0m
+        alertname: UserPodOOMKilledSRE
+        exp_alerts: []
+      - eval_time: 2m
+        alertname: UserPodOOMKilledSRE
+        exp_alerts:
+          - exp_labels:
+              managed_notification_template: PodOOMKilledNotification
+              namespace: customer-app
+              pod: api-123
+              send_managed_notification: "true"
+              severity: info
+            exp_annotations:
+              description: "Pod: api-123 in Namespace: customer-app was OOMKilled. This may indicate that the pod is consuming excessive memory and may need to be investigated."
+              namespace: customer-app
+              pod: api-123
+              summary: "Pod terminated due to insufficient memory"
+
+  - name: an OOMKilled container in an OpenShift namespace does not fire
+    interval: 1m
+    input_series:
+      - series: 'kube_pod_container_status_last_terminated_reason{reason="OOMKilled",namespace="openshift-monitoring",pod="api-123"}'
+        values: '1x2'
+      - series: 'kube_pod_container_status_last_terminated_timestamp{namespace="openshift-monitoring",pod="api-123"}'
+        values: '0x2'
+    alert_rule_test:
+      - eval_time: 2m
+        alertname: UserPodOOMKilledSRE
+        exp_alerts: []
+
+  - name: an OOMKilled termination older than 24h does not fire
+    interval: 5m
+    input_series:
+      - series: 'kube_pod_container_status_last_terminated_reason{reason="OOMKilled",namespace="customer-app",pod="api-123",container="api",uid="pod-uid"}'
+        values: '1x288'
+      - series: 'kube_pod_container_status_last_terminated_timestamp{namespace="customer-app",pod="api-123",container="api",uid="pod-uid"}'
+        values: '0x288'
+    alert_rule_test:
+      - eval_time: 23h
+        alertname: UserPodOOMKilledSRE
+        exp_alerts:
+          - exp_labels:
+              managed_notification_template: PodOOMKilledNotification
+              namespace: customer-app
+              pod: api-123
+              send_managed_notification: "true"
+              severity: info
+            exp_annotations:
+              description: "Pod: api-123 in Namespace: customer-app was OOMKilled. This may indicate that the pod is consuming excessive memory and may need to be investigated."
+              namespace: customer-app
+              pod: api-123
+              summary: "Pod terminated due to insufficient memory"
+      - eval_time: 24h
+        alertname: UserPodOOMKilledSRE
+        exp_alerts: []
+

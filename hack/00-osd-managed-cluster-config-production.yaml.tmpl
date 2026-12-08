@@ -50208,8 +50208,8 @@ objects:
           rules:
           - alert: UserPodOOMKilledSRE
             expr: time() - ( kube_pod_container_status_last_terminated_reason{reason="OOMKilled",
-              namespace!~"(openshift|kube).*"} * on (pod, namespace, container, uid)
-              kube_pod_container_status_last_terminated_timestamp ) < 86400
+              namespace!~"(^openshift-.*|^kube-.*|^default$|^redhat-.*)*"} * on (pod,
+              namespace) kube_pod_container_status_last_terminated_timestamp ) < 86400
             for: 1m
             labels:
               severity: info
