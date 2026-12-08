@@ -1,0 +1,45 @@
+rule_files:
+  - deploy/sre-prometheus/namespace-stuck-terminating/100-managed-namespace-stuck-terminating.PrometheusRule.yaml
+
+evaluation_interval: 1m
+
+tests:
+  - name: openshift namespace terminating for 1h
+    interval: 1m
+    input_series:
+      - series: 'kube_namespace_status_phase{namespace="openshift-example",phase="Terminating",job="kube-state-metrics",instance="ksm:8443"}'
+        values: '1x80'
+    alert_rule_test:
+      - eval_time: 59m
+        alertname: ManagedNamespaceStuckTerminatingSRE
+        exp_alerts: []
+      - eval_time: 61m
+        alertname: ManagedNamespaceStuckTerminatingSRE
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              namespace: openshift-example
+              phase: Terminating
+              job: kube-state-metrics
+              instance: "ksm:8443"
+            exp_annotations:
+              summary: "Namespace openshift-example stuck in Terminating state"
+              message: "Managed namespace openshift-example has been stuck in Terminating state for more than 1 hour."
+              description: "The namespace openshift-example is stuck in Terminating phase. This typically indicates resources with finalizers that are preventing deletion. Check for stuck custom resources, APIService issues, or webhook problems."
+              runbook_url: "https://github.com/openshift/ops-sop/blob/master/v4/alerts/ManagedNamespaceStuckTerminatingSRE.md"
+
+  - name: debug, customer and active namespaces do not fire
+    interval: 1m
+    input_series:
+      - series: 'kube_namespace_status_phase{namespace="openshift-debug-abc",phase="Terminating",job="kube-state-metrics",instance="ksm:8443"}'
+        values: '1x80'
+      - series: 'kube_namespace_status_phase{namespace="customer-app",phase="Terminating",job="kube-state-metrics",instance="ksm:8443"}'
+        values: '1x80'
+      - series: 'kube_namespace_status_phase{namespace="openshift-example",phase="Active",job="kube-state-metrics",instance="ksm:8443"}'
+        values: '1x80'
+      - series: 'kube_namespace_status_phase{namespace="openshift-example",phase="Terminating",job="kube-state-metrics",instance="ksm:8443"}'
+        values: '0x80'
+    alert_rule_test:
+      - eval_time: 70m
+        alertname: ManagedNamespaceStuckTerminatingSRE
+        exp_alerts: []

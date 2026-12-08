@@ -1,0 +1,47 @@
+rule_files:
+  - deploy/sre-prometheus/monitoring/100-route-monitor-operator-probe-missing-api.PrometheusRule.yaml
+
+evaluation_interval: 1m
+
+tests:
+  - name: no api probe_success series for longer than 15m
+    interval: 1m
+    input_series:
+      # A probe for another URL does not satisfy the api matcher.
+      - series: 'probe_success{probe_url="https://console-openshift-console.apps.example.com",job="blackbox-exporter",namespace="openshift-route-monitor-operator"}'
+        values: '1x30'
+    alert_rule_test:
+      - eval_time: 14m
+        alertname: APIProbeSuccessMetricMissingSRE
+        exp_alerts: []
+      - eval_time: 16m
+        alertname: APIProbeSuccessMetricMissingSRE
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              namespace: openshift-route-monitor-operator
+            exp_annotations:
+              summary: API probe_success metric is missing
+              description: The probe_success metric for API endpoint from Route Monitor Operator has been absent for 15 minutes. This metric is critical for evaluating cluster health and SLO calculations. The Route Monitor Operator or its monitoring operands may not be functioning properly.
+              message: probe_success metric for API endpoint is missing from Prometheus. Investigate Route Monitor Operator deployment and ClusterUrlMonitor resources in openshift-route-monitor-operator namespace.
+              runbook_url: https://github.com/openshift/ops-sop/blob/master/v4/alerts/APIProbeSuccessMetricMissingSRE.md
+
+  - name: api probe_success series present does not fire
+    interval: 1m
+    input_series:
+      - series: 'probe_success{probe_url="https://api.example.com:6443/livez",job="blackbox-exporter",namespace="openshift-route-monitor-operator"}'
+        values: '0x30'
+    alert_rule_test:
+      - eval_time: 16m
+        alertname: APIProbeSuccessMetricMissingSRE
+        exp_alerts: []
+
+  - name: api probe series that goes away fires after 15m
+    interval: 1m
+    input_series:
+      - series: 'probe_success{probe_url="https://api.example.com:6443/livez",job="blackbox-exporter",namespace="openshift-route-monitor-operator"}'
+        values: '1x9 stale'
+    alert_rule_test:
+      - eval_time: 20m
+        alertname: APIProbeSuccessMetricMissingSRE
+        exp_alerts: []

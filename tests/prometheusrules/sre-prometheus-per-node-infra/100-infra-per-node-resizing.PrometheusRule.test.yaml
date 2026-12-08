@@ -1,0 +1,863 @@
+# The rules count infra nodes with cluster:nodes_roles{label_node_role_kubernetes_io="infra"}.
+# The tests give cluster:nodes_roles as one series per infra node, with that label.
+#
+# Recording rules and alerts are in different groups, so group_eval_order puts
+# the recording group first. A node is "infra" when kube_node_role has role="infra".
+# cluster:nodes_roles is a platform recording rule, so it is given as input.
+# Tier 2 alerts read the ALERTS series of the tier 1 alerts; the tests give those as input.
+rule_files:
+  - deploy/sre-prometheus-per-node-infra/100-infra-per-node-resizing.PrometheusRule.yaml
+
+evaluation_interval: 1m
+
+group_eval_order:
+  - sre-infra-per-node-resource-consumption-recording.rules
+  - sre-infra-per-node-resizing-alerts
+
+tests:
+  - name: "one of three infra nodes above 90% CPU fires only the singleton alert"
+    interval: 1m
+    input_series:
+      - series: 'sre:telemetry:managed_labels{_id="0a1b2c3d-1111-2222-3333-444455556666"}'
+        values: '1x70'
+      - series: 'cluster:nodes_roles{label_node_role_kubernetes_io="infra",node="infra-0"}'
+        values: '1x70'
+      - series: 'cluster:nodes_roles{label_node_role_kubernetes_io="infra",node="infra-1"}'
+        values: '1x70'
+      - series: 'cluster:nodes_roles{label_node_role_kubernetes_io="infra",node="infra-2"}'
+        values: '1x70'
+      - series: 'kube_node_role{node="infra-0",role="infra"}'
+        values: '1x70'
+      - series: 'node_cpu_seconds_total{cpu="0",instance="infra-0",job="node-exporter",mode="user"}'
+        values: '0+57x70'
+      - series: 'node_cpu_seconds_total{cpu="0",instance="infra-0",job="node-exporter",mode="idle"}'
+        values: '0+3x70'
+      - series: 'node_memory_MemTotal_bytes{instance="infra-0",job="node-exporter"}'
+        values: '100x70'
+      - series: 'node_memory_MemFree_bytes{instance="infra-0",job="node-exporter"}'
+        values: '70x70'
+      - series: 'node_memory_Buffers_bytes{instance="infra-0",job="node-exporter"}'
+        values: '5x70'
+      - series: 'node_memory_Cached_bytes{instance="infra-0",job="node-exporter"}'
+        values: '5x70'
+      - series: 'kube_node_role{node="infra-1",role="infra"}'
+        values: '1x70'
+      - series: 'node_cpu_seconds_total{cpu="0",instance="infra-1",job="node-exporter",mode="user"}'
+        values: '0+6x70'
+      - series: 'node_cpu_seconds_total{cpu="0",instance="infra-1",job="node-exporter",mode="idle"}'
+        values: '0+54x70'
+      - series: 'node_memory_MemTotal_bytes{instance="infra-1",job="node-exporter"}'
+        values: '100x70'
+      - series: 'node_memory_MemFree_bytes{instance="infra-1",job="node-exporter"}'
+        values: '70x70'
+      - series: 'node_memory_Buffers_bytes{instance="infra-1",job="node-exporter"}'
+        values: '5x70'
+      - series: 'node_memory_Cached_bytes{instance="infra-1",job="node-exporter"}'
+        values: '5x70'
+      - series: 'kube_node_role{node="infra-2",role="infra"}'
+        values: '1x70'
+      - series: 'node_cpu_seconds_total{cpu="0",instance="infra-2",job="node-exporter",mode="user"}'
+        values: '0+6x70'
+      - series: 'node_cpu_seconds_total{cpu="0",instance="infra-2",job="node-exporter",mode="idle"}'
+        values: '0+54x70'
+      - series: 'node_memory_MemTotal_bytes{instance="infra-2",job="node-exporter"}'
+        values: '100x70'
+      - series: 'node_memory_MemFree_bytes{instance="infra-2",job="node-exporter"}'
+        values: '70x70'
+      - series: 'node_memory_Buffers_bytes{instance="infra-2",job="node-exporter"}'
+        values: '5x70'
+      - series: 'node_memory_Cached_bytes{instance="infra-2",job="node-exporter"}'
+        values: '5x70'
+    alert_rule_test:
+    # The CPU rate window is 5m, so the condition is first true at 5m.
+      - eval_time: 49m
+        alertname: ExtremelyHighIndividualInfraNodeCPUSRE
+        exp_alerts: []
+      - eval_time: 52m
+        alertname: ExtremelyHighIndividualInfraNodeCPUSRE
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              namespace: openshift-monitoring
+            exp_annotations:
+              summary: "Infra node above 90% CPU for 45 minutes"
+              description: "An infrastructure node has had CPU utilization above 90% for 45 minutes, but fewer than N-1 nodes are affected. This indicates anomalous resource consumption on a specific node rather than a cluster-wide capacity issue. Investigate the node's workloads."
+              runbook_url: https://github.com/openshift/ops-sop/blob/master/v4/alerts/ExtremelyHighIndividualInfraNodeCPUSRE.md
+      - eval_time: 52m
+        alertname: cpu-InfraNodesExcessiveResourceConsumptionPerNodeSRE45m
+        exp_alerts: []
+      - eval_time: 52m
+        alertname: cpu-InfraNodesExcessiveResourceConsumptionPerNodeSRE1h
+        exp_alerts: []
+      - eval_time: 52m
+        alertname: cpu-InfraNodesExcessiveResourceConsumptionPerNodeSRE12h
+        exp_alerts: []
+
+  - name: "two of three infra nodes above 90% CPU fire the N-1 alerts, not the singleton"
+    interval: 1m
+    input_series:
+      - series: 'sre:telemetry:managed_labels{_id="0a1b2c3d-1111-2222-3333-444455556666"}'
+        values: '1x70'
+      - series: 'cluster:nodes_roles{label_node_role_kubernetes_io="infra",node="infra-0"}'
+        values: '1x70'
+      - series: 'cluster:nodes_roles{label_node_role_kubernetes_io="infra",node="infra-1"}'
+        values: '1x70'
+      - series: 'cluster:nodes_roles{label_node_role_kubernetes_io="infra",node="infra-2"}'
+        values: '1x70'
+      - series: 'kube_node_role{node="infra-0",role="infra"}'
+        values: '1x70'
+      - series: 'node_cpu_seconds_total{cpu="0",instance="infra-0",job="node-exporter",mode="user"}'
+        values: '0+57x70'
+      - series: 'node_cpu_seconds_total{cpu="0",instance="infra-0",job="node-exporter",mode="idle"}'
+        values: '0+3x70'
+      - series: 'node_memory_MemTotal_bytes{instance="infra-0",job="node-exporter"}'
+        values: '100x70'
+      - series: 'node_memory_MemFree_bytes{instance="infra-0",job="node-exporter"}'
+        values: '70x70'
+      - series: 'node_memory_Buffers_bytes{instance="infra-0",job="node-exporter"}'
+        values: '5x70'
+      - series: 'node_memory_Cached_bytes{instance="infra-0",job="node-exporter"}'
+        values: '5x70'
+      - series: 'kube_node_role{node="infra-1",role="infra"}'
+        values: '1x70'
+      - series: 'node_cpu_seconds_total{cpu="0",instance="infra-1",job="node-exporter",mode="user"}'
+        values: '0+57x70'
+      - series: 'node_cpu_seconds_total{cpu="0",instance="infra-1",job="node-exporter",mode="idle"}'
+        values: '0+3x70'
+      - series: 'node_memory_MemTotal_bytes{instance="infra-1",job="node-exporter"}'
+        values: '100x70'
+      - series: 'node_memory_MemFree_bytes{instance="infra-1",job="node-exporter"}'
+        values: '70x70'
+      - series: 'node_memory_Buffers_bytes{instance="infra-1",job="node-exporter"}'
+        values: '5x70'
+      - series: 'node_memory_Cached_bytes{instance="infra-1",job="node-exporter"}'
+        values: '5x70'
+      - series: 'kube_node_role{node="infra-2",role="infra"}'
+        values: '1x70'
+      - series: 'node_cpu_seconds_total{cpu="0",instance="infra-2",job="node-exporter",mode="user"}'
+        values: '0+6x70'
+      - series: 'node_cpu_seconds_total{cpu="0",instance="infra-2",job="node-exporter",mode="idle"}'
+        values: '0+54x70'
+      - series: 'node_memory_MemTotal_bytes{instance="infra-2",job="node-exporter"}'
+        values: '100x70'
+      - series: 'node_memory_MemFree_bytes{instance="infra-2",job="node-exporter"}'
+        values: '70x70'
+      - series: 'node_memory_Buffers_bytes{instance="infra-2",job="node-exporter"}'
+        values: '5x70'
+      - series: 'node_memory_Cached_bytes{instance="infra-2",job="node-exporter"}'
+        values: '5x70'
+    alert_rule_test:
+      - eval_time: 5m
+        alertname: cpu-InfraNodesExcessiveResourceConsumptionPerNodeSRE12h
+        exp_alerts: []
+      - eval_time: 14m
+        alertname: cpu-InfraNodesExcessiveResourceConsumptionPerNodeSRE1h
+        exp_alerts: []
+      - eval_time: 17m
+        alertname: cpu-InfraNodesExcessiveResourceConsumptionPerNodeSRE1h
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              namespace: openshift-monitoring
+            exp_annotations:
+              summary: "N-1 infra nodes above 85% CPU for 10 minutes"
+              description: "At least N-1 infrastructure nodes have had CPU utilization above 85% for 10 minutes."
+      - eval_time: 17m
+        alertname: cpu-InfraNodesExcessiveResourceConsumptionPerNodeSRE12h
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              namespace: openshift-monitoring
+            exp_annotations:
+              summary: "N-1 infra nodes above 75% CPU for 10 minutes"
+              description: "At least N-1 infrastructure nodes have had CPU utilization above 75% for 10 minutes."
+      - eval_time: 49m
+        alertname: cpu-InfraNodesExcessiveResourceConsumptionPerNodeSRE45m
+        exp_alerts: []
+      - eval_time: 52m
+        alertname: cpu-InfraNodesExcessiveResourceConsumptionPerNodeSRE45m
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              namespace: openshift-monitoring
+            exp_annotations:
+              summary: "N-1 infra nodes above 90% CPU for 45 minutes"
+              description: "At least N-1 infrastructure nodes have had CPU utilization above 90% for 45 minutes. The cluster is critically undersized and infrastructure nodes should be resized urgently."
+      - eval_time: 52m
+        alertname: ExtremelyHighIndividualInfraNodeCPUSRE
+        exp_alerts: []
+
+  - name: "two of three infra nodes at 80% CPU fire only the 75% rule"
+    interval: 1m
+    input_series:
+      - series: 'sre:telemetry:managed_labels{_id="0a1b2c3d-1111-2222-3333-444455556666"}'
+        values: '1x70'
+      - series: 'cluster:nodes_roles{label_node_role_kubernetes_io="infra",node="infra-0"}'
+        values: '1x70'
+      - series: 'cluster:nodes_roles{label_node_role_kubernetes_io="infra",node="infra-1"}'
+        values: '1x70'
+      - series: 'cluster:nodes_roles{label_node_role_kubernetes_io="infra",node="infra-2"}'
+        values: '1x70'
+      - series: 'kube_node_role{node="infra-0",role="infra"}'
+        values: '1x70'
+      - series: 'node_cpu_seconds_total{cpu="0",instance="infra-0",job="node-exporter",mode="user"}'
+        values: '0+48x70'
+      - series: 'node_cpu_seconds_total{cpu="0",instance="infra-0",job="node-exporter",mode="idle"}'
+        values: '0+12x70'
+      - series: 'node_memory_MemTotal_bytes{instance="infra-0",job="node-exporter"}'
+        values: '100x70'
+      - series: 'node_memory_MemFree_bytes{instance="infra-0",job="node-exporter"}'
+        values: '70x70'
+      - series: 'node_memory_Buffers_bytes{instance="infra-0",job="node-exporter"}'
+        values: '5x70'
+      - series: 'node_memory_Cached_bytes{instance="infra-0",job="node-exporter"}'
+        values: '5x70'
+      - series: 'kube_node_role{node="infra-1",role="infra"}'
+        values: '1x70'
+      - series: 'node_cpu_seconds_total{cpu="0",instance="infra-1",job="node-exporter",mode="user"}'
+        values: '0+48x70'
+      - series: 'node_cpu_seconds_total{cpu="0",instance="infra-1",job="node-exporter",mode="idle"}'
+        values: '0+12x70'
+      - series: 'node_memory_MemTotal_bytes{instance="infra-1",job="node-exporter"}'
+        values: '100x70'
+      - series: 'node_memory_MemFree_bytes{instance="infra-1",job="node-exporter"}'
+        values: '70x70'
+      - series: 'node_memory_Buffers_bytes{instance="infra-1",job="node-exporter"}'
+        values: '5x70'
+      - series: 'node_memory_Cached_bytes{instance="infra-1",job="node-exporter"}'
+        values: '5x70'
+      - series: 'kube_node_role{node="infra-2",role="infra"}'
+        values: '1x70'
+      - series: 'node_cpu_seconds_total{cpu="0",instance="infra-2",job="node-exporter",mode="user"}'
+        values: '0+6x70'
+      - series: 'node_cpu_seconds_total{cpu="0",instance="infra-2",job="node-exporter",mode="idle"}'
+        values: '0+54x70'
+      - series: 'node_memory_MemTotal_bytes{instance="infra-2",job="node-exporter"}'
+        values: '100x70'
+      - series: 'node_memory_MemFree_bytes{instance="infra-2",job="node-exporter"}'
+        values: '70x70'
+      - series: 'node_memory_Buffers_bytes{instance="infra-2",job="node-exporter"}'
+        values: '5x70'
+      - series: 'node_memory_Cached_bytes{instance="infra-2",job="node-exporter"}'
+        values: '5x70'
+    alert_rule_test:
+      - eval_time: 17m
+        alertname: cpu-InfraNodesExcessiveResourceConsumptionPerNodeSRE12h
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              namespace: openshift-monitoring
+            exp_annotations:
+              summary: "N-1 infra nodes above 75% CPU for 10 minutes"
+              description: "At least N-1 infrastructure nodes have had CPU utilization above 75% for 10 minutes."
+      - eval_time: 17m
+        alertname: cpu-InfraNodesExcessiveResourceConsumptionPerNodeSRE1h
+        exp_alerts: []
+      - eval_time: 52m
+        alertname: cpu-InfraNodesExcessiveResourceConsumptionPerNodeSRE45m
+        exp_alerts: []
+      - eval_time: 52m
+        alertname: ExtremelyHighIndividualInfraNodeCPUSRE
+        exp_alerts: []
+
+  - name: "one of three infra nodes above 90% memory fires only the singleton alert"
+    interval: 1m
+    input_series:
+      - series: 'sre:telemetry:managed_labels{_id="0a1b2c3d-1111-2222-3333-444455556666"}'
+        values: '1x70'
+      - series: 'cluster:nodes_roles{label_node_role_kubernetes_io="infra",node="infra-0"}'
+        values: '1x70'
+      - series: 'cluster:nodes_roles{label_node_role_kubernetes_io="infra",node="infra-1"}'
+        values: '1x70'
+      - series: 'cluster:nodes_roles{label_node_role_kubernetes_io="infra",node="infra-2"}'
+        values: '1x70'
+      - series: 'kube_node_role{node="infra-0",role="infra"}'
+        values: '1x70'
+      - series: 'node_cpu_seconds_total{cpu="0",instance="infra-0",job="node-exporter",mode="user"}'
+        values: '0+6x70'
+      - series: 'node_cpu_seconds_total{cpu="0",instance="infra-0",job="node-exporter",mode="idle"}'
+        values: '0+54x70'
+      - series: 'node_memory_MemTotal_bytes{instance="infra-0",job="node-exporter"}'
+        values: '100x70'
+      - series: 'node_memory_MemFree_bytes{instance="infra-0",job="node-exporter"}'
+        values: '2x70'
+      - series: 'node_memory_Buffers_bytes{instance="infra-0",job="node-exporter"}'
+        values: '1x70'
+      - series: 'node_memory_Cached_bytes{instance="infra-0",job="node-exporter"}'
+        values: '1x70'
+      - series: 'kube_node_role{node="infra-1",role="infra"}'
+        values: '1x70'
+      - series: 'node_cpu_seconds_total{cpu="0",instance="infra-1",job="node-exporter",mode="user"}'
+        values: '0+6x70'
+      - series: 'node_cpu_seconds_total{cpu="0",instance="infra-1",job="node-exporter",mode="idle"}'
+        values: '0+54x70'
+      - series: 'node_memory_MemTotal_bytes{instance="infra-1",job="node-exporter"}'
+        values: '100x70'
+      - series: 'node_memory_MemFree_bytes{instance="infra-1",job="node-exporter"}'
+        values: '70x70'
+      - series: 'node_memory_Buffers_bytes{instance="infra-1",job="node-exporter"}'
+        values: '5x70'
+      - series: 'node_memory_Cached_bytes{instance="infra-1",job="node-exporter"}'
+        values: '5x70'
+      - series: 'kube_node_role{node="infra-2",role="infra"}'
+        values: '1x70'
+      - series: 'node_cpu_seconds_total{cpu="0",instance="infra-2",job="node-exporter",mode="user"}'
+        values: '0+6x70'
+      - series: 'node_cpu_seconds_total{cpu="0",instance="infra-2",job="node-exporter",mode="idle"}'
+        values: '0+54x70'
+      - series: 'node_memory_MemTotal_bytes{instance="infra-2",job="node-exporter"}'
+        values: '100x70'
+      - series: 'node_memory_MemFree_bytes{instance="infra-2",job="node-exporter"}'
+        values: '70x70'
+      - series: 'node_memory_Buffers_bytes{instance="infra-2",job="node-exporter"}'
+        values: '5x70'
+      - series: 'node_memory_Cached_bytes{instance="infra-2",job="node-exporter"}'
+        values: '5x70'
+    alert_rule_test:
+      - eval_time: 29m
+        alertname: ExtremelyHighIndividualInfraNodeMemorySRE
+        exp_alerts: []
+      - eval_time: 32m
+        alertname: ExtremelyHighIndividualInfraNodeMemorySRE
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              namespace: openshift-monitoring
+            exp_annotations:
+              summary: "Infra node above 90% memory for 30 minutes"
+              description: "An infrastructure node has had memory utilization above 90% for 30 minutes, but fewer than N-1 nodes are affected. This indicates anomalous resource consumption on a specific node rather than a cluster-wide capacity issue. Investigate the node's workloads."
+              runbook_url: https://github.com/openshift/ops-sop/blob/master/v4/alerts/ExtremelyHighIndividualInfraNodeMemorySRE.md
+      - eval_time: 32m
+        alertname: memory-InfraNodesExcessiveResourceConsumptionPerNodeSRE30m
+        exp_alerts: []
+      - eval_time: 32m
+        alertname: memory-InfraNodesExcessiveResourceConsumptionPerNodeSRE1h
+        exp_alerts: []
+      - eval_time: 32m
+        alertname: memory-InfraNodesExcessiveResourceConsumptionPerNodeSRE12h
+        exp_alerts: []
+
+  - name: "two of three infra nodes above 90% memory fire the N-1 alerts, not the singleton"
+    interval: 1m
+    input_series:
+      - series: 'sre:telemetry:managed_labels{_id="0a1b2c3d-1111-2222-3333-444455556666"}'
+        values: '1x70'
+      - series: 'cluster:nodes_roles{label_node_role_kubernetes_io="infra",node="infra-0"}'
+        values: '1x70'
+      - series: 'cluster:nodes_roles{label_node_role_kubernetes_io="infra",node="infra-1"}'
+        values: '1x70'
+      - series: 'cluster:nodes_roles{label_node_role_kubernetes_io="infra",node="infra-2"}'
+        values: '1x70'
+      - series: 'kube_node_role{node="infra-0",role="infra"}'
+        values: '1x70'
+      - series: 'node_cpu_seconds_total{cpu="0",instance="infra-0",job="node-exporter",mode="user"}'
+        values: '0+6x70'
+      - series: 'node_cpu_seconds_total{cpu="0",instance="infra-0",job="node-exporter",mode="idle"}'
+        values: '0+54x70'
+      - series: 'node_memory_MemTotal_bytes{instance="infra-0",job="node-exporter"}'
+        values: '100x70'
+      - series: 'node_memory_MemFree_bytes{instance="infra-0",job="node-exporter"}'
+        values: '2x70'
+      - series: 'node_memory_Buffers_bytes{instance="infra-0",job="node-exporter"}'
+        values: '1x70'
+      - series: 'node_memory_Cached_bytes{instance="infra-0",job="node-exporter"}'
+        values: '1x70'
+      - series: 'kube_node_role{node="infra-1",role="infra"}'
+        values: '1x70'
+      - series: 'node_cpu_seconds_total{cpu="0",instance="infra-1",job="node-exporter",mode="user"}'
+        values: '0+6x70'
+      - series: 'node_cpu_seconds_total{cpu="0",instance="infra-1",job="node-exporter",mode="idle"}'
+        values: '0+54x70'
+      - series: 'node_memory_MemTotal_bytes{instance="infra-1",job="node-exporter"}'
+        values: '100x70'
+      - series: 'node_memory_MemFree_bytes{instance="infra-1",job="node-exporter"}'
+        values: '2x70'
+      - series: 'node_memory_Buffers_bytes{instance="infra-1",job="node-exporter"}'
+        values: '1x70'
+      - series: 'node_memory_Cached_bytes{instance="infra-1",job="node-exporter"}'
+        values: '1x70'
+      - series: 'kube_node_role{node="infra-2",role="infra"}'
+        values: '1x70'
+      - series: 'node_cpu_seconds_total{cpu="0",instance="infra-2",job="node-exporter",mode="user"}'
+        values: '0+6x70'
+      - series: 'node_cpu_seconds_total{cpu="0",instance="infra-2",job="node-exporter",mode="idle"}'
+        values: '0+54x70'
+      - series: 'node_memory_MemTotal_bytes{instance="infra-2",job="node-exporter"}'
+        values: '100x70'
+      - series: 'node_memory_MemFree_bytes{instance="infra-2",job="node-exporter"}'
+        values: '70x70'
+      - series: 'node_memory_Buffers_bytes{instance="infra-2",job="node-exporter"}'
+        values: '5x70'
+      - series: 'node_memory_Cached_bytes{instance="infra-2",job="node-exporter"}'
+        values: '5x70'
+    alert_rule_test:
+      - eval_time: 9m
+        alertname: memory-InfraNodesExcessiveResourceConsumptionPerNodeSRE1h
+        exp_alerts: []
+      - eval_time: 9m
+        alertname: memory-InfraNodesExcessiveResourceConsumptionPerNodeSRE12h
+        exp_alerts: []
+      - eval_time: 12m
+        alertname: memory-InfraNodesExcessiveResourceConsumptionPerNodeSRE1h
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              namespace: openshift-monitoring
+            exp_annotations:
+              summary: "N-1 infra nodes above 80% memory for 10 minutes"
+              description: "At least N-1 infrastructure nodes have had memory utilization above 80% for 10 minutes."
+      - eval_time: 12m
+        alertname: memory-InfraNodesExcessiveResourceConsumptionPerNodeSRE12h
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              namespace: openshift-monitoring
+            exp_annotations:
+              summary: "N-1 infra nodes above 70% memory for 10 minutes"
+              description: "At least N-1 infrastructure nodes have had memory utilization above 70% for 10 minutes."
+      - eval_time: 29m
+        alertname: memory-InfraNodesExcessiveResourceConsumptionPerNodeSRE30m
+        exp_alerts: []
+      - eval_time: 32m
+        alertname: memory-InfraNodesExcessiveResourceConsumptionPerNodeSRE30m
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              namespace: openshift-monitoring
+            exp_annotations:
+              summary: "N-1 infra nodes above 90% memory for 30 minutes"
+              description: "At least N-1 infrastructure nodes have had memory utilization above 90% for 30 minutes. The cluster is critically undersized and infrastructure nodes should be resized urgently."
+      - eval_time: 32m
+        alertname: ExtremelyHighIndividualInfraNodeMemorySRE
+        exp_alerts: []
+
+  - name: "two of three infra nodes at 86% memory fire the 80% and 70% rules"
+    interval: 1m
+    input_series:
+      - series: 'sre:telemetry:managed_labels{_id="0a1b2c3d-1111-2222-3333-444455556666"}'
+        values: '1x70'
+      - series: 'cluster:nodes_roles{label_node_role_kubernetes_io="infra",node="infra-0"}'
+        values: '1x70'
+      - series: 'cluster:nodes_roles{label_node_role_kubernetes_io="infra",node="infra-1"}'
+        values: '1x70'
+      - series: 'cluster:nodes_roles{label_node_role_kubernetes_io="infra",node="infra-2"}'
+        values: '1x70'
+      - series: 'kube_node_role{node="infra-0",role="infra"}'
+        values: '1x70'
+      - series: 'node_cpu_seconds_total{cpu="0",instance="infra-0",job="node-exporter",mode="user"}'
+        values: '0+6x70'
+      - series: 'node_cpu_seconds_total{cpu="0",instance="infra-0",job="node-exporter",mode="idle"}'
+        values: '0+54x70'
+      - series: 'node_memory_MemTotal_bytes{instance="infra-0",job="node-exporter"}'
+        values: '100x70'
+      - series: 'node_memory_MemFree_bytes{instance="infra-0",job="node-exporter"}'
+        values: '8x70'
+      - series: 'node_memory_Buffers_bytes{instance="infra-0",job="node-exporter"}'
+        values: '3x70'
+      - series: 'node_memory_Cached_bytes{instance="infra-0",job="node-exporter"}'
+        values: '3x70'
+      - series: 'kube_node_role{node="infra-1",role="infra"}'
+        values: '1x70'
+      - series: 'node_cpu_seconds_total{cpu="0",instance="infra-1",job="node-exporter",mode="user"}'
+        values: '0+6x70'
+      - series: 'node_cpu_seconds_total{cpu="0",instance="infra-1",job="node-exporter",mode="idle"}'
+        values: '0+54x70'
+      - series: 'node_memory_MemTotal_bytes{instance="infra-1",job="node-exporter"}'
+        values: '100x70'
+      - series: 'node_memory_MemFree_bytes{instance="infra-1",job="node-exporter"}'
+        values: '8x70'
+      - series: 'node_memory_Buffers_bytes{instance="infra-1",job="node-exporter"}'
+        values: '3x70'
+      - series: 'node_memory_Cached_bytes{instance="infra-1",job="node-exporter"}'
+        values: '3x70'
+      - series: 'kube_node_role{node="infra-2",role="infra"}'
+        values: '1x70'
+      - series: 'node_cpu_seconds_total{cpu="0",instance="infra-2",job="node-exporter",mode="user"}'
+        values: '0+6x70'
+      - series: 'node_cpu_seconds_total{cpu="0",instance="infra-2",job="node-exporter",mode="idle"}'
+        values: '0+54x70'
+      - series: 'node_memory_MemTotal_bytes{instance="infra-2",job="node-exporter"}'
+        values: '100x70'
+      - series: 'node_memory_MemFree_bytes{instance="infra-2",job="node-exporter"}'
+        values: '70x70'
+      - series: 'node_memory_Buffers_bytes{instance="infra-2",job="node-exporter"}'
+        values: '5x70'
+      - series: 'node_memory_Cached_bytes{instance="infra-2",job="node-exporter"}'
+        values: '5x70'
+    alert_rule_test:
+      - eval_time: 12m
+        alertname: memory-InfraNodesExcessiveResourceConsumptionPerNodeSRE1h
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              namespace: openshift-monitoring
+            exp_annotations:
+              summary: "N-1 infra nodes above 80% memory for 10 minutes"
+              description: "At least N-1 infrastructure nodes have had memory utilization above 80% for 10 minutes."
+      - eval_time: 12m
+        alertname: memory-InfraNodesExcessiveResourceConsumptionPerNodeSRE12h
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              namespace: openshift-monitoring
+            exp_annotations:
+              summary: "N-1 infra nodes above 70% memory for 10 minutes"
+              description: "At least N-1 infrastructure nodes have had memory utilization above 70% for 10 minutes."
+      - eval_time: 32m
+        alertname: memory-InfraNodesExcessiveResourceConsumptionPerNodeSRE30m
+        exp_alerts: []
+      - eval_time: 32m
+        alertname: ExtremelyHighIndividualInfraNodeMemorySRE
+        exp_alerts: []
+
+  - name: "two of three infra nodes at 75% memory fire only the 70% rule"
+    interval: 1m
+    input_series:
+      - series: 'sre:telemetry:managed_labels{_id="0a1b2c3d-1111-2222-3333-444455556666"}'
+        values: '1x70'
+      - series: 'cluster:nodes_roles{label_node_role_kubernetes_io="infra",node="infra-0"}'
+        values: '1x70'
+      - series: 'cluster:nodes_roles{label_node_role_kubernetes_io="infra",node="infra-1"}'
+        values: '1x70'
+      - series: 'cluster:nodes_roles{label_node_role_kubernetes_io="infra",node="infra-2"}'
+        values: '1x70'
+      - series: 'kube_node_role{node="infra-0",role="infra"}'
+        values: '1x70'
+      - series: 'node_cpu_seconds_total{cpu="0",instance="infra-0",job="node-exporter",mode="user"}'
+        values: '0+6x70'
+      - series: 'node_cpu_seconds_total{cpu="0",instance="infra-0",job="node-exporter",mode="idle"}'
+        values: '0+54x70'
+      - series: 'node_memory_MemTotal_bytes{instance="infra-0",job="node-exporter"}'
+        values: '100x70'
+      - series: 'node_memory_MemFree_bytes{instance="infra-0",job="node-exporter"}'
+        values: '15x70'
+      - series: 'node_memory_Buffers_bytes{instance="infra-0",job="node-exporter"}'
+        values: '5x70'
+      - series: 'node_memory_Cached_bytes{instance="infra-0",job="node-exporter"}'
+        values: '5x70'
+      - series: 'kube_node_role{node="infra-1",role="infra"}'
+        values: '1x70'
+      - series: 'node_cpu_seconds_total{cpu="0",instance="infra-1",job="node-exporter",mode="user"}'
+        values: '0+6x70'
+      - series: 'node_cpu_seconds_total{cpu="0",instance="infra-1",job="node-exporter",mode="idle"}'
+        values: '0+54x70'
+      - series: 'node_memory_MemTotal_bytes{instance="infra-1",job="node-exporter"}'
+        values: '100x70'
+      - series: 'node_memory_MemFree_bytes{instance="infra-1",job="node-exporter"}'
+        values: '15x70'
+      - series: 'node_memory_Buffers_bytes{instance="infra-1",job="node-exporter"}'
+        values: '5x70'
+      - series: 'node_memory_Cached_bytes{instance="infra-1",job="node-exporter"}'
+        values: '5x70'
+      - series: 'kube_node_role{node="infra-2",role="infra"}'
+        values: '1x70'
+      - series: 'node_cpu_seconds_total{cpu="0",instance="infra-2",job="node-exporter",mode="user"}'
+        values: '0+6x70'
+      - series: 'node_cpu_seconds_total{cpu="0",instance="infra-2",job="node-exporter",mode="idle"}'
+        values: '0+54x70'
+      - series: 'node_memory_MemTotal_bytes{instance="infra-2",job="node-exporter"}'
+        values: '100x70'
+      - series: 'node_memory_MemFree_bytes{instance="infra-2",job="node-exporter"}'
+        values: '70x70'
+      - series: 'node_memory_Buffers_bytes{instance="infra-2",job="node-exporter"}'
+        values: '5x70'
+      - series: 'node_memory_Cached_bytes{instance="infra-2",job="node-exporter"}'
+        values: '5x70'
+    alert_rule_test:
+      - eval_time: 12m
+        alertname: memory-InfraNodesExcessiveResourceConsumptionPerNodeSRE12h
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              namespace: openshift-monitoring
+            exp_annotations:
+              summary: "N-1 infra nodes above 70% memory for 10 minutes"
+              description: "At least N-1 infrastructure nodes have had memory utilization above 70% for 10 minutes."
+      - eval_time: 12m
+        alertname: memory-InfraNodesExcessiveResourceConsumptionPerNodeSRE1h
+        exp_alerts: []
+
+  - name: "a hot worker node is not counted"
+    interval: 1m
+    input_series:
+      - series: 'sre:telemetry:managed_labels{_id="0a1b2c3d-1111-2222-3333-444455556666"}'
+        values: '1x70'
+      - series: 'cluster:nodes_roles{label_node_role_kubernetes_io="infra",node="infra-0"}'
+        values: '1x70'
+      - series: 'cluster:nodes_roles{label_node_role_kubernetes_io="infra",node="infra-1"}'
+        values: '1x70'
+      - series: 'cluster:nodes_roles{label_node_role_kubernetes_io="infra",node="infra-2"}'
+        values: '1x70'
+      - series: 'kube_node_role{node="infra-0",role="infra"}'
+        values: '1x70'
+      - series: 'node_cpu_seconds_total{cpu="0",instance="infra-0",job="node-exporter",mode="user"}'
+        values: '0+6x70'
+      - series: 'node_cpu_seconds_total{cpu="0",instance="infra-0",job="node-exporter",mode="idle"}'
+        values: '0+54x70'
+      - series: 'node_memory_MemTotal_bytes{instance="infra-0",job="node-exporter"}'
+        values: '100x70'
+      - series: 'node_memory_MemFree_bytes{instance="infra-0",job="node-exporter"}'
+        values: '70x70'
+      - series: 'node_memory_Buffers_bytes{instance="infra-0",job="node-exporter"}'
+        values: '5x70'
+      - series: 'node_memory_Cached_bytes{instance="infra-0",job="node-exporter"}'
+        values: '5x70'
+      - series: 'kube_node_role{node="infra-1",role="infra"}'
+        values: '1x70'
+      - series: 'node_cpu_seconds_total{cpu="0",instance="infra-1",job="node-exporter",mode="user"}'
+        values: '0+6x70'
+      - series: 'node_cpu_seconds_total{cpu="0",instance="infra-1",job="node-exporter",mode="idle"}'
+        values: '0+54x70'
+      - series: 'node_memory_MemTotal_bytes{instance="infra-1",job="node-exporter"}'
+        values: '100x70'
+      - series: 'node_memory_MemFree_bytes{instance="infra-1",job="node-exporter"}'
+        values: '70x70'
+      - series: 'node_memory_Buffers_bytes{instance="infra-1",job="node-exporter"}'
+        values: '5x70'
+      - series: 'node_memory_Cached_bytes{instance="infra-1",job="node-exporter"}'
+        values: '5x70'
+      - series: 'kube_node_role{node="infra-2",role="infra"}'
+        values: '1x70'
+      - series: 'node_cpu_seconds_total{cpu="0",instance="infra-2",job="node-exporter",mode="user"}'
+        values: '0+6x70'
+      - series: 'node_cpu_seconds_total{cpu="0",instance="infra-2",job="node-exporter",mode="idle"}'
+        values: '0+54x70'
+      - series: 'node_memory_MemTotal_bytes{instance="infra-2",job="node-exporter"}'
+        values: '100x70'
+      - series: 'node_memory_MemFree_bytes{instance="infra-2",job="node-exporter"}'
+        values: '70x70'
+      - series: 'node_memory_Buffers_bytes{instance="infra-2",job="node-exporter"}'
+        values: '5x70'
+      - series: 'node_memory_Cached_bytes{instance="infra-2",job="node-exporter"}'
+        values: '5x70'
+      - series: 'kube_node_role{node="worker-0",role="worker"}'
+        values: '1x70'
+      - series: 'node_cpu_seconds_total{cpu="0",instance="worker-0",job="node-exporter",mode="user"}'
+        values: '0+57x70'
+      - series: 'node_cpu_seconds_total{cpu="0",instance="worker-0",job="node-exporter",mode="idle"}'
+        values: '0+3x70'
+      - series: 'node_memory_MemTotal_bytes{instance="worker-0",job="node-exporter"}'
+        values: '100x70'
+      - series: 'node_memory_MemFree_bytes{instance="worker-0",job="node-exporter"}'
+        values: '2x70'
+      - series: 'node_memory_Buffers_bytes{instance="worker-0",job="node-exporter"}'
+        values: '1x70'
+      - series: 'node_memory_Cached_bytes{instance="worker-0",job="node-exporter"}'
+        values: '1x70'
+      - series: 'kube_node_role{node="worker-1",role="worker"}'
+        values: '1x70'
+      - series: 'node_cpu_seconds_total{cpu="0",instance="worker-1",job="node-exporter",mode="user"}'
+        values: '0+57x70'
+      - series: 'node_cpu_seconds_total{cpu="0",instance="worker-1",job="node-exporter",mode="idle"}'
+        values: '0+3x70'
+      - series: 'node_memory_MemTotal_bytes{instance="worker-1",job="node-exporter"}'
+        values: '100x70'
+      - series: 'node_memory_MemFree_bytes{instance="worker-1",job="node-exporter"}'
+        values: '2x70'
+      - series: 'node_memory_Buffers_bytes{instance="worker-1",job="node-exporter"}'
+        values: '1x70'
+      - series: 'node_memory_Cached_bytes{instance="worker-1",job="node-exporter"}'
+        values: '1x70'
+    alert_rule_test:
+    # Only nodes with kube_node_role{role="infra"} are recorded.
+      - eval_time: 52m
+        alertname: ExtremelyHighIndividualInfraNodeCPUSRE
+        exp_alerts: []
+      - eval_time: 52m
+        alertname: cpu-InfraNodesExcessiveResourceConsumptionPerNodeSRE45m
+        exp_alerts: []
+      - eval_time: 52m
+        alertname: cpu-InfraNodesExcessiveResourceConsumptionPerNodeSRE1h
+        exp_alerts: []
+      - eval_time: 52m
+        alertname: cpu-InfraNodesExcessiveResourceConsumptionPerNodeSRE12h
+        exp_alerts: []
+      - eval_time: 52m
+        alertname: ExtremelyHighIndividualInfraNodeMemorySRE
+        exp_alerts: []
+      - eval_time: 52m
+        alertname: memory-InfraNodesExcessiveResourceConsumptionPerNodeSRE30m
+        exp_alerts: []
+      - eval_time: 52m
+        alertname: memory-InfraNodesExcessiveResourceConsumptionPerNodeSRE1h
+        exp_alerts: []
+      - eval_time: 52m
+        alertname: memory-InfraNodesExcessiveResourceConsumptionPerNodeSRE12h
+        exp_alerts: []
+
+  - name: "idle infra nodes do not fire anything"
+    interval: 1m
+    input_series:
+      - series: 'sre:telemetry:managed_labels{_id="0a1b2c3d-1111-2222-3333-444455556666"}'
+        values: '1x70'
+      - series: 'cluster:nodes_roles{label_node_role_kubernetes_io="infra",node="infra-0"}'
+        values: '1x70'
+      - series: 'cluster:nodes_roles{label_node_role_kubernetes_io="infra",node="infra-1"}'
+        values: '1x70'
+      - series: 'cluster:nodes_roles{label_node_role_kubernetes_io="infra",node="infra-2"}'
+        values: '1x70'
+      - series: 'kube_node_role{node="infra-0",role="infra"}'
+        values: '1x70'
+      - series: 'node_cpu_seconds_total{cpu="0",instance="infra-0",job="node-exporter",mode="user"}'
+        values: '0+6x70'
+      - series: 'node_cpu_seconds_total{cpu="0",instance="infra-0",job="node-exporter",mode="idle"}'
+        values: '0+54x70'
+      - series: 'node_memory_MemTotal_bytes{instance="infra-0",job="node-exporter"}'
+        values: '100x70'
+      - series: 'node_memory_MemFree_bytes{instance="infra-0",job="node-exporter"}'
+        values: '70x70'
+      - series: 'node_memory_Buffers_bytes{instance="infra-0",job="node-exporter"}'
+        values: '5x70'
+      - series: 'node_memory_Cached_bytes{instance="infra-0",job="node-exporter"}'
+        values: '5x70'
+      - series: 'kube_node_role{node="infra-1",role="infra"}'
+        values: '1x70'
+      - series: 'node_cpu_seconds_total{cpu="0",instance="infra-1",job="node-exporter",mode="user"}'
+        values: '0+6x70'
+      - series: 'node_cpu_seconds_total{cpu="0",instance="infra-1",job="node-exporter",mode="idle"}'
+        values: '0+54x70'
+      - series: 'node_memory_MemTotal_bytes{instance="infra-1",job="node-exporter"}'
+        values: '100x70'
+      - series: 'node_memory_MemFree_bytes{instance="infra-1",job="node-exporter"}'
+        values: '70x70'
+      - series: 'node_memory_Buffers_bytes{instance="infra-1",job="node-exporter"}'
+        values: '5x70'
+      - series: 'node_memory_Cached_bytes{instance="infra-1",job="node-exporter"}'
+        values: '5x70'
+      - series: 'kube_node_role{node="infra-2",role="infra"}'
+        values: '1x70'
+      - series: 'node_cpu_seconds_total{cpu="0",instance="infra-2",job="node-exporter",mode="user"}'
+        values: '0+6x70'
+      - series: 'node_cpu_seconds_total{cpu="0",instance="infra-2",job="node-exporter",mode="idle"}'
+        values: '0+54x70'
+      - series: 'node_memory_MemTotal_bytes{instance="infra-2",job="node-exporter"}'
+        values: '100x70'
+      - series: 'node_memory_MemFree_bytes{instance="infra-2",job="node-exporter"}'
+        values: '70x70'
+      - series: 'node_memory_Buffers_bytes{instance="infra-2",job="node-exporter"}'
+        values: '5x70'
+      - series: 'node_memory_Cached_bytes{instance="infra-2",job="node-exporter"}'
+        values: '5x70'
+    alert_rule_test:
+      - eval_time: 52m
+        alertname: ExtremelyHighIndividualInfraNodeCPUSRE
+        exp_alerts: []
+      - eval_time: 52m
+        alertname: cpu-InfraNodesExcessiveResourceConsumptionPerNodeSRE45m
+        exp_alerts: []
+      - eval_time: 52m
+        alertname: cpu-InfraNodesExcessiveResourceConsumptionPerNodeSRE12h
+        exp_alerts: []
+      - eval_time: 52m
+        alertname: ExtremelyHighIndividualInfraNodeMemorySRE
+        exp_alerts: []
+      - eval_time: 52m
+        alertname: memory-InfraNodesExcessiveResourceConsumptionPerNodeSRE30m
+        exp_alerts: []
+      - eval_time: 52m
+        alertname: memory-InfraNodesExcessiveResourceConsumptionPerNodeSRE12h
+        exp_alerts: []
+
+  - name: "the 1h tier 1 alerts firing for 50m fire the 1h resize alerts"
+    interval: 5m
+    input_series:
+      - series: 'ALERTS{alertname="cpu-InfraNodesExcessiveResourceConsumptionPerNodeSRE1h",alertstate="firing",severity="warning",namespace="openshift-monitoring"}'
+        values: '1x30'
+      - series: 'ALERTS{alertname="memory-InfraNodesExcessiveResourceConsumptionPerNodeSRE1h",alertstate="firing",severity="warning",namespace="openshift-monitoring"}'
+        values: '1x30'
+    alert_rule_test:
+    # Tier 2 reads the ALERTS series of the tier 1 alerts, so we give them as input.
+      - eval_time: 45m
+        alertname: cpu-InfraNodesNeedResizingSRE1h
+        exp_alerts: []
+      - eval_time: 55m
+        alertname: cpu-InfraNodesNeedResizingSRE1h
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              namespace: openshift-monitoring
+            exp_annotations:
+              summary: "Infra nodes need resizing due to sustained high CPU"
+              description: "At least N-1 infrastructure nodes have had CPU utilization above 85% for 1 hour. Infrastructure nodes should be resized."
+      - eval_time: 45m
+        alertname: memory-InfraNodesNeedResizingSRE1h
+        exp_alerts: []
+      - eval_time: 55m
+        alertname: memory-InfraNodesNeedResizingSRE1h
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              namespace: openshift-monitoring
+            exp_annotations:
+              summary: "Infra nodes need resizing due to sustained high memory"
+              description: "At least N-1 infrastructure nodes have had memory utilization above 80% for 1 hour. Infrastructure nodes should be resized."
+      - eval_time: 55m
+        alertname: cpu-InfraNodesNeedResizingSRE12h
+        exp_alerts: []
+      - eval_time: 55m
+        alertname: memory-InfraNodesNeedResizingSRE12h
+        exp_alerts: []
+
+  - name: "the 12h tier 1 alerts firing for 11h50m fire the 12h resize alerts"
+    interval: 5m
+    input_series:
+      - series: 'ALERTS{alertname="cpu-InfraNodesExcessiveResourceConsumptionPerNodeSRE12h",alertstate="firing",severity="warning",namespace="openshift-monitoring"}'
+        values: '1x160'
+      - series: 'ALERTS{alertname="memory-InfraNodesExcessiveResourceConsumptionPerNodeSRE12h",alertstate="firing",severity="warning",namespace="openshift-monitoring"}'
+        values: '1x160'
+    alert_rule_test:
+      - eval_time: 705m
+        alertname: cpu-InfraNodesNeedResizingSRE12h
+        exp_alerts: []
+      - eval_time: 715m
+        alertname: cpu-InfraNodesNeedResizingSRE12h
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              namespace: openshift-monitoring
+            exp_annotations:
+              summary: "Infra nodes need resizing due to extended high CPU"
+              description: "At least N-1 infrastructure nodes have had CPU utilization above 75% for 12 hours. Infrastructure nodes should be resized."
+      - eval_time: 705m
+        alertname: memory-InfraNodesNeedResizingSRE12h
+        exp_alerts: []
+      - eval_time: 715m
+        alertname: memory-InfraNodesNeedResizingSRE12h
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              namespace: openshift-monitoring
+            exp_annotations:
+              summary: "Infra nodes need resizing due to extended high memory"
+              description: "At least N-1 infrastructure nodes have had memory utilization above 70% for 12 hours. Infrastructure nodes should be resized."
+      - eval_time: 715m
+        alertname: cpu-InfraNodesNeedResizingSRE1h
+        exp_alerts: []
+      - eval_time: 715m
+        alertname: memory-InfraNodesNeedResizingSRE1h
+        exp_alerts: []
+
+  - name: "tier 1 alerts that are only pending do not fire the resize alerts"
+    interval: 5m
+    input_series:
+      - series: 'ALERTS{alertname="cpu-InfraNodesExcessiveResourceConsumptionPerNodeSRE1h",alertstate="pending",severity="warning",namespace="openshift-monitoring"}'
+        values: '1x160'
+      - series: 'ALERTS{alertname="memory-InfraNodesExcessiveResourceConsumptionPerNodeSRE1h",alertstate="pending",severity="warning",namespace="openshift-monitoring"}'
+        values: '1x160'
+      - series: 'ALERTS{alertname="cpu-InfraNodesExcessiveResourceConsumptionPerNodeSRE12h",alertstate="pending",severity="warning",namespace="openshift-monitoring"}'
+        values: '1x160'
+      - series: 'ALERTS{alertname="memory-InfraNodesExcessiveResourceConsumptionPerNodeSRE12h",alertstate="pending",severity="warning",namespace="openshift-monitoring"}'
+        values: '1x160'
+    alert_rule_test:
+      - eval_time: 715m
+        alertname: cpu-InfraNodesNeedResizingSRE1h
+        exp_alerts: []
+      - eval_time: 715m
+        alertname: memory-InfraNodesNeedResizingSRE1h
+        exp_alerts: []
+      - eval_time: 715m
+        alertname: cpu-InfraNodesNeedResizingSRE12h
+        exp_alerts: []
+      - eval_time: 715m
+        alertname: memory-InfraNodesNeedResizingSRE12h
+        exp_alerts: []

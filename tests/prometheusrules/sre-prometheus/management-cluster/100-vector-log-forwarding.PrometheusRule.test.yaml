@@ -1,0 +1,390 @@
+# Recording rules run from the same file, so we give raw Vector series.
+# The groups are listed so recording rules run before the alerts that use them.
+rule_files:
+  - deploy/sre-prometheus/management-cluster/100-vector-log-forwarding.PrometheusRule.yaml
+
+evaluation_interval: 1m
+
+group_eval_order:
+  - sre-vector-log-forwarding-recording-rules
+  - sre-vector-log-forwarding-infrastructure-alerts
+  - sre-vector-log-forwarding-critical-alerts
+  - sre-vector-log-forwarding-warning-alerts
+
+tests:
+  # ---------- VectorPodDownSRE ----------
+  - name: vector pod down for 5m
+    interval: 1m
+    input_series:
+      - series: 'up{job="hypershift-control-plane-log-forwarding/control-plane-log-forwarding-cmo",pod="vector-abc",namespace="hypershift-control-plane-log-forwarding"}'
+        values: '0x30'
+      - series: 'up{job="hypershift-control-plane-log-forwarding/control-plane-log-forwarding-cmo",pod="vector-def",namespace="hypershift-control-plane-log-forwarding"}'
+        values: '1x30'
+    alert_rule_test:
+      - eval_time: 4m
+        alertname: VectorPodDownSRE
+        exp_alerts: []
+      - eval_time: 7m
+        alertname: VectorPodDownSRE
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              namespace: openshift-monitoring
+            exp_annotations:
+              summary: 1 Vector pod(s) down
+              description: 1 Vector DaemonSet pod(s) have been unreachable for 5 minutes. Log collection is interrupted on affected nodes. Query vector:pods:up == 0 to see which specific pods are affected.
+              SOP: https://github.com/openshift/ops-sop/blob/master/v4/alerts/hypershift/VectorPodDownSRE.md
+              query: up{job="hypershift-control-plane-log-forwarding/control-plane-log-forwarding-cmo"} == 0
+
+  - name: vector pods up or other job down does not fire
+    interval: 1m
+    input_series:
+      - series: 'up{job="hypershift-control-plane-log-forwarding/control-plane-log-forwarding-cmo",pod="vector-abc"}'
+        values: '1x30'
+      - series: 'up{job="other",pod="other-abc"}'
+        values: '0x30'
+    alert_rule_test:
+      - eval_time: 10m
+        alertname: VectorPodDownSRE
+        exp_alerts: []
+
+  # ---------- VectorMetricsAbsentSRE ----------
+  - name: vector metrics absent for 5m
+    interval: 1m
+    input_series:
+      - series: 'vector_component_received_events_total{component_id="kubernetes_logs",namespace="hypershift-control-plane-log-forwarding",pod="vector-abc"}'
+        values: '0+10x30'
+    alert_rule_test:
+      - eval_time: 4m
+        alertname: VectorMetricsAbsentSRE
+        exp_alerts: []
+      - eval_time: 7m
+        alertname: VectorMetricsAbsentSRE
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              namespace: openshift-monitoring
+              component_id: vector_metrics
+            exp_annotations:
+              summary: Vector metrics completely absent from Prometheus
+              description: No Vector metrics are being scraped. Either all Vector pods are down or Prometheus scraping is broken. Check Vector pod status, PodMonitor configuration, and Prometheus scrape targets.
+              SOP: https://github.com/openshift/ops-sop/blob/master/v4/alerts/hypershift/VectorMetricsAbsentSRE.md
+
+  - name: vector_metrics component present does not fire
+    interval: 1m
+    input_series:
+      - series: 'vector_component_received_events_total{component_id="vector_metrics",namespace="hypershift-control-plane-log-forwarding",pod="vector-abc"}'
+        values: '0+10x30'
+    alert_rule_test:
+      - eval_time: 10m
+        alertname: VectorMetricsAbsentSRE
+        exp_alerts: []
+
+  # ---------- VectorClusterIngestionFailureSRE ----------
+  # Ingestion is 20 events/s for 30m, then stops. The offset rate stays above
+  # 10 for a while after the current rate is zero.
+  - name: hcp cluster ingestion stopped and namespace still exists
+    interval: 1m
+    input_series:
+      - series: 'vector_component_received_events_total{component_id="kubernetes_logs",namespace="hypershift-control-plane-log-forwarding",pod_namespace="ocm-prod-abc123",pod="vector-abc"}'
+        values: '0+1200x30 36000x60'
+      - series: 'kube_namespace_labels{namespace="ocm-prod-abc123",label_hypershift_openshift_io_hosted_control_plane="true"}'
+        values: '1x90'
+    alert_rule_test:
+      - eval_time: 36m
+        alertname: VectorClusterIngestionFailureSRE
+        exp_alerts: []
+      - eval_time: 42m
+        alertname: VectorClusterIngestionFailureSRE
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              namespace: openshift-monitoring
+              pod_namespace: ocm-prod-abc123
+            exp_annotations:
+              summary: HCP cluster ocm-prod-abc123 log collection stopped
+              description: Cluster ocm-prod-abc123 was producing logs 15 minutes ago but has stopped. Check Vector pod status on the node hosting this cluster.
+              SOP: https://github.com/openshift/ops-sop/blob/master/v4/alerts/hypershift/VectorClusterIngestionFailureSRE.md
+
+  - name: hcp namespace gone or still ingesting does not fire
+    interval: 1m
+    input_series:
+      # Stopped, but the namespace is not a hosted control plane any more.
+      - series: 'vector_component_received_events_total{component_id="kubernetes_logs",namespace="hypershift-control-plane-log-forwarding",pod_namespace="ocm-prod-gone",pod="vector-abc"}'
+        values: '0+1200x30 36000x60'
+      # Namespace exists and logs keep flowing.
+      - series: 'vector_component_received_events_total{component_id="kubernetes_logs",namespace="hypershift-control-plane-log-forwarding",pod_namespace="ocm-prod-live",pod="vector-abc"}'
+        values: '0+1200x90'
+      - series: 'kube_namespace_labels{namespace="ocm-prod-gone",label_hypershift_openshift_io_hosted_control_plane="false"}'
+        values: '1x90'
+      - series: 'kube_namespace_labels{namespace="ocm-prod-live",label_hypershift_openshift_io_hosted_control_plane="true"}'
+        values: '1x90'
+    alert_rule_test:
+      - eval_time: 42m
+        alertname: VectorClusterIngestionFailureSRE
+        exp_alerts: []
+
+  # ---------- VectorNoLogsIngestedSRE ----------
+  - name: no logs ingested while hcp namespaces exist
+    interval: 1m
+    input_series:
+      - series: 'vector_component_received_events_total{component_id="kubernetes_logs",namespace="hypershift-control-plane-log-forwarding",pod_namespace="ocm-prod-abc123",pod="vector-abc"}'
+        values: '0+1200x30 36000x90'
+      - series: 'kube_namespace_labels{namespace="ocm-prod-abc123",label_hypershift_openshift_io_hosted_control_plane="true"}'
+        values: '1x120'
+    alert_rule_test:
+      - eval_time: 36m
+        alertname: VectorNoLogsIngestedSRE
+        exp_alerts: []
+      - eval_time: 42m
+        alertname: VectorNoLogsIngestedSRE
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              namespace: openshift-monitoring
+            exp_annotations:
+              summary: Vector is not collecting any logs from HCP pods
+              description: HCP namespaces are present and ingestion was above 10 events/s. Vector now reports zero collected events. Check Vector pod status and k8s API connectivity.
+              SOP: https://github.com/openshift/ops-sop/blob/master/v4/alerts/hypershift/VectorNoLogsIngestedSRE.md
+
+  - name: no hcp namespace or never ingested does not fire
+    interval: 1m
+    input_series:
+      # Ingestion stopped but there is no hosted control plane namespace.
+      - series: 'vector_component_received_events_total{component_id="kubernetes_logs",namespace="hypershift-control-plane-log-forwarding",pod_namespace="ocm-prod-abc123",pod="vector-abc"}'
+        values: '0+1200x30 36000x90'
+      - series: 'kube_namespace_labels{namespace="ocm-prod-abc123",label_hypershift_openshift_io_hosted_control_plane="false"}'
+        values: '1x120'
+    alert_rule_test:
+      - eval_time: 42m
+        alertname: VectorNoLogsIngestedSRE
+        exp_alerts: []
+
+  - name: hcp namespace that never ingested does not fire
+    interval: 1m
+    input_series:
+      - series: 'vector_component_received_events_total{component_id="kubernetes_logs",namespace="hypershift-control-plane-log-forwarding",pod_namespace="ocm-prod-abc123",pod="vector-abc"}'
+        values: '0x120'
+      - series: 'kube_namespace_labels{namespace="ocm-prod-abc123",label_hypershift_openshift_io_hosted_control_plane="true"}'
+        values: '1x120'
+    alert_rule_test:
+      - eval_time: 42m
+        alertname: VectorNoLogsIngestedSRE
+        exp_alerts: []
+
+  # ---------- VectorS3WritesStoppedSRE ----------
+  - name: s3 writes stopped while logs are processed
+    interval: 1m
+    input_series:
+      - series: 'vector_hcp_logs_events_total{mc_cluster_id="mc-abc",pod="vector-abc"}'
+        values: '0+600x30'
+      - series: 'vector_component_sent_events_total{component_id="hcp_logs",pod="vector-abc"}'
+        values: '5000x30'
+    alert_rule_test:
+      - eval_time: 5m
+        alertname: VectorS3WritesStoppedSRE
+        exp_alerts: []
+      - eval_time: 8m
+        alertname: VectorS3WritesStoppedSRE
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              namespace: openshift-monitoring
+            exp_annotations:
+              summary: Vector has stopped writing logs to S3
+              description: No logs have been written to S3 in the last 5 minutes. Buffer will eventually fill. Check S3 access and IAM roles.
+              SOP: https://github.com/openshift/ops-sop/blob/master/v4/alerts/hypershift/VectorS3WritesStoppedSRE.md
+
+  - name: s3 writes continuing does not fire
+    interval: 1m
+    input_series:
+      - series: 'vector_hcp_logs_events_total{mc_cluster_id="mc-abc",pod="vector-abc"}'
+        values: '0+600x30'
+      - series: 'vector_component_sent_events_total{component_id="hcp_logs",pod="vector-abc"}'
+        values: '0+600x30'
+    alert_rule_test:
+      - eval_time: 10m
+        alertname: VectorS3WritesStoppedSRE
+        exp_alerts: []
+
+  # ---------- VectorMissingClusterIDSRE ----------
+  - name: logs tagged with unknown mc_cluster_id
+    interval: 1m
+    input_series:
+      - series: 'vector_hcp_logs_events_total{mc_cluster_id="unknown",pod="vector-abc"}'
+        values: '0+600x30'
+      - series: 'vector_hcp_logs_events_total{mc_cluster_id="mc-abc",pod="vector-def"}'
+        values: '0+600x30'
+    alert_rule_test:
+      - eval_time: 5m
+        alertname: VectorMissingClusterIDSRE
+        exp_alerts: []
+      - eval_time: 8m
+        alertname: VectorMissingClusterIDSRE
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              namespace: openshift-monitoring
+              mc_cluster_id: unknown
+            exp_annotations:
+              summary: Vector is missing MC_CLUSTER_ID environment variable
+              description: "Logs are being tagged with mc_cluster_id='unknown', indicating the ClusterDeployment label 'api.openshift.com/id' is missing or Hive template interpolation failed. S3 logs will be unidentifiable by Management Cluster."
+              SOP: https://github.com/openshift/ops-sop/blob/master/v4/alerts/hypershift/VectorMissingClusterIDSRE.md
+
+  - name: known mc_cluster_id or idle unknown does not fire
+    interval: 1m
+    input_series:
+      - series: 'vector_hcp_logs_events_total{mc_cluster_id="mc-abc",pod="vector-def"}'
+        values: '0+600x30'
+      - series: 'vector_hcp_logs_events_total{mc_cluster_id="unknown",pod="vector-abc"}'
+        values: '100x30'
+    alert_rule_test:
+      - eval_time: 10m
+        alertname: VectorMissingClusterIDSRE
+        exp_alerts: []
+
+  # ---------- VectorTransformErrorsSRE and VectorTransformErrorsSustainedSRE ----------
+  - name: transform errors for 15m and for 3h
+    interval: 1m
+    input_series:
+      - series: 'vector_component_errors_total{component_id="parse_json_logs",namespace="hypershift-control-plane-log-forwarding",pod="vector-abc"}'
+        values: '0+5x250'
+    alert_rule_test:
+      - eval_time: 14m
+        alertname: VectorTransformErrorsSRE
+        exp_alerts: []
+      - eval_time: 17m
+        alertname: VectorTransformErrorsSRE
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              namespace: openshift-monitoring
+              component_id: parse_json_logs
+            exp_annotations:
+              summary: Vector transform parse_json_logs errors
+              description: Transform parse_json_logs has had errors for 15 minutes. Check the transform configuration and the logs it is parsing.
+              SOP: https://github.com/openshift/ops-sop/blob/master/v4/alerts/hypershift/VectorTransformErrorsSRE.md
+      - eval_time: 178m
+        alertname: VectorTransformErrorsSustainedSRE
+        exp_alerts: []
+      - eval_time: 183m
+        alertname: VectorTransformErrorsSustainedSRE
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              namespace: openshift-monitoring
+              component_id: parse_json_logs
+            exp_annotations:
+              summary: Vector transform parse_json_logs errors for 3 hours
+              description: Transform parse_json_logs has had continuous errors for 3 hours. VectorTransformErrorsSRE fired first. This alert confirms the errors are not transient.
+              SOP: https://github.com/openshift/ops-sop/blob/master/v4/alerts/hypershift/VectorTransformErrorsSustainedSRE.md
+
+  - name: transform errors on other components or no errors do not fire
+    interval: 1m
+    input_series:
+      # Not one of the three transform components.
+      - series: 'vector_component_errors_total{component_id="hcp_logs",namespace="hypershift-control-plane-log-forwarding",pod="vector-abc"}'
+        values: '0+5x250'
+      # Right component, wrong namespace.
+      - series: 'vector_component_errors_total{component_id="enrich_metadata",namespace="other",pod="vector-abc"}'
+        values: '0+5x250'
+      # Right component, counter does not change.
+      - series: 'vector_component_errors_total{component_id="parse_plain_text_timestamps",namespace="hypershift-control-plane-log-forwarding",pod="vector-abc"}'
+        values: '7x250'
+    alert_rule_test:
+      - eval_time: 20m
+        alertname: VectorTransformErrorsSRE
+        exp_alerts: []
+      - eval_time: 190m
+        alertname: VectorTransformErrorsSustainedSRE
+        exp_alerts: []
+
+  # ---------- VectorS3DeliveryEBBSRE ----------
+  # Sink sends 5 events/s of the 10 events/s it accepts, so the ratio is 0.5.
+  - name: s3 sink behind and pod buffer over 500 MiB for 1h
+    interval: 1m
+    input_series:
+      - series: 'vector_component_received_events_total{component_id="hcp_logs",namespace="hypershift-control-plane-log-forwarding",pod="vector-abc"}'
+        values: '0+600x100'
+      - series: 'vector_component_sent_events_total{component_id="hcp_logs",namespace="hypershift-control-plane-log-forwarding",pod="vector-abc"}'
+        values: '0+300x100'
+      - series: 'vector_buffer_byte_size{buffer_id="hcp_logs",namespace="hypershift-control-plane-log-forwarding",pod="vector-abc",job="vector"}'
+        values: '629145600x100'
+      # Small buffer on another pod does not alert.
+      - series: 'vector_buffer_byte_size{buffer_id="hcp_logs",namespace="hypershift-control-plane-log-forwarding",pod="vector-def",job="vector"}'
+        values: '1048576x100'
+    alert_rule_test:
+      - eval_time: 59m
+        alertname: VectorS3DeliveryEBBSRE
+        exp_alerts: []
+      - eval_time: 63m
+        alertname: VectorS3DeliveryEBBSRE
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              namespace: openshift-monitoring
+              buffer_id: hcp_logs
+              pod: vector-abc
+              job: vector
+            exp_annotations:
+              summary: Vector pod vector-abc S3 sink falling behind
+              description: The S3 sink write ratio is below 85% and pod vector-abc has a buffer over 500 MiB. Check S3 credentials, permissions, and network connectivity.
+              SOP: https://github.com/openshift/ops-sop/blob/master/v4/alerts/hypershift/VectorS3DeliveryEBBSRE.md
+
+  - name: s3 sink healthy or buffer small does not fire
+    interval: 1m
+    input_series:
+      # Healthy sink with a large buffer.
+      - series: 'vector_component_received_events_total{component_id="hcp_logs",namespace="hypershift-control-plane-log-forwarding",pod="vector-abc"}'
+        values: '0+600x100'
+      - series: 'vector_component_sent_events_total{component_id="hcp_logs",namespace="hypershift-control-plane-log-forwarding",pod="vector-abc"}'
+        values: '0+600x100'
+      - series: 'vector_buffer_byte_size{buffer_id="hcp_logs",namespace="hypershift-control-plane-log-forwarding",pod="vector-abc",job="vector"}'
+        values: '629145600x100'
+    alert_rule_test:
+      - eval_time: 65m
+        alertname: VectorS3DeliveryEBBSRE
+        exp_alerts: []
+
+  - name: s3 sink behind but buffer below 500 MiB does not fire
+    interval: 1m
+    input_series:
+      - series: 'vector_component_received_events_total{component_id="hcp_logs",namespace="hypershift-control-plane-log-forwarding",pod="vector-abc"}'
+        values: '0+600x100'
+      - series: 'vector_component_sent_events_total{component_id="hcp_logs",namespace="hypershift-control-plane-log-forwarding",pod="vector-abc"}'
+        values: '0+300x100'
+      - series: 'vector_buffer_byte_size{buffer_id="hcp_logs",namespace="hypershift-control-plane-log-forwarding",pod="vector-abc",job="vector"}'
+        values: '524288000x100'
+    alert_rule_test:
+      - eval_time: 65m
+        alertname: VectorS3DeliveryEBBSRE
+        exp_alerts: []
+
+  # ---------- VectorBufferNearCapacitySRE ----------
+  - name: buffer above 7 GiB for 10m
+    interval: 1m
+    input_series:
+      - series: 'vector_buffer_byte_size{buffer_id="hcp_logs",namespace="hypershift-control-plane-log-forwarding",pod="vector-abc"}'
+        values: '8589934592x30'
+      # Exactly at the threshold does not fire.
+      - series: 'vector_buffer_byte_size{buffer_id="hcp_logs",namespace="hypershift-control-plane-log-forwarding",pod="vector-def"}'
+        values: '7516192768x30'
+      # Other buffer ids are ignored.
+      - series: 'vector_buffer_byte_size{buffer_id="other",namespace="hypershift-control-plane-log-forwarding",pod="vector-ghi"}'
+        values: '8589934592x30'
+    alert_rule_test:
+      - eval_time: 9m
+        alertname: VectorBufferNearCapacitySRE
+        exp_alerts: []
+      - eval_time: 12m
+        alertname: VectorBufferNearCapacitySRE
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              namespace: openshift-monitoring
+              buffer_id: hcp_logs
+              pod: vector-abc
+            exp_annotations:
+              summary: Vector S3 buffer is >70% full on pod vector-abc
+              description: "Buffer size: 8GiB (>7GB threshold). If buffer reaches 10GB, log collection will be blocked."
+              SOP: https://github.com/openshift/ops-sop/blob/master/v4/alerts/hypershift/VectorBufferNearCapacitySRE.md

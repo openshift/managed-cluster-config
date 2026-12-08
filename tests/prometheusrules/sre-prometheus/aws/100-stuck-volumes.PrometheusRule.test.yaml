@@ -1,0 +1,98 @@
+# Four rules: attaching and detaching, each with a warning (5m) and a critical (10m).
+# The alerts keep the labels of the series, except namespace, which the rule replaces.
+rule_files:
+  - deploy/sre-prometheus/aws/100-stuck-volumes.PrometheusRule.yaml
+
+evaluation_interval: 1m
+
+tests:
+  - name: volume stuck attaching
+    interval: 1m
+    input_series:
+      - series: 'ebs_volume_state{ebs_volume_state="attaching",volume_id="vol-0abc",job="ebs-exporter",instance="exporter:8080"}'
+        values: '1x20'
+    alert_rule_test:
+      - eval_time: 4m
+        alertname: EbsVolumeStuckAttaching5MinSRE
+        exp_alerts: []
+      - eval_time: 6m
+        alertname: EbsVolumeStuckAttaching5MinSRE
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              namespace: openshift-monitoring
+              ebs_volume_state: attaching
+              volume_id: vol-0abc
+              job: ebs-exporter
+              instance: exporter:8080
+      - eval_time: 9m
+        alertname: EbsVolumeStuckAttaching10MinSRE
+        exp_alerts: []
+      - eval_time: 11m
+        alertname: EbsVolumeStuckAttaching10MinSRE
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              namespace: openshift-monitoring
+              ebs_volume_state: attaching
+              volume_id: vol-0abc
+              job: ebs-exporter
+              instance: exporter:8080
+      # The detaching alerts must not fire for an attaching volume.
+      - eval_time: 11m
+        alertname: EbsVolumeStuckDetaching5MinSRE
+        exp_alerts: []
+      - eval_time: 11m
+        alertname: EbsVolumeStuckDetaching10MinSRE
+        exp_alerts: []
+
+  - name: volume stuck detaching
+    interval: 1m
+    input_series:
+      - series: 'ebs_volume_state{ebs_volume_state="detaching",volume_id="vol-0def",job="ebs-exporter",instance="exporter:8080"}'
+        values: '1x20'
+    alert_rule_test:
+      - eval_time: 4m
+        alertname: EbsVolumeStuckDetaching5MinSRE
+        exp_alerts: []
+      - eval_time: 6m
+        alertname: EbsVolumeStuckDetaching5MinSRE
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              namespace: openshift-monitoring
+              ebs_volume_state: detaching
+              volume_id: vol-0def
+              job: ebs-exporter
+              instance: exporter:8080
+      - eval_time: 9m
+        alertname: EbsVolumeStuckDetaching10MinSRE
+        exp_alerts: []
+      - eval_time: 11m
+        alertname: EbsVolumeStuckDetaching10MinSRE
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              namespace: openshift-monitoring
+              ebs_volume_state: detaching
+              volume_id: vol-0def
+              job: ebs-exporter
+              instance: exporter:8080
+      - eval_time: 11m
+        alertname: EbsVolumeStuckAttaching5MinSRE
+        exp_alerts: []
+
+  - name: volume in steady states does not fire
+    interval: 1m
+    input_series:
+      - series: 'ebs_volume_state{ebs_volume_state="attached",volume_id="vol-0abc",job="ebs-exporter",instance="exporter:8080"}'
+        values: '1x20'
+      - series: 'ebs_volume_state{ebs_volume_state="attaching",volume_id="vol-0abc",job="ebs-exporter",instance="exporter:8080"}'
+        values: '0x20'
+    alert_rule_test:
+      - eval_time: 15m
+        alertname: EbsVolumeStuckAttaching10MinSRE
+        exp_alerts: []
+      - eval_time: 15m
+        alertname: EbsVolumeStuckDetaching10MinSRE
+        exp_alerts: []

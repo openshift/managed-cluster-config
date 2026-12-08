@@ -1,0 +1,94 @@
+# cluster:nodes_roles is a platform recording rule, not in this repository,
+# so we give it as input series. The migration duration is in seconds, and the
+# threshold is 1800s per node. These tests use 3 nodes (5400s, or 90m).
+rule_files:
+  - deploy/sre-prometheus/sdn-ovn-migration/100-network-live-migration.PrometheusRule.yaml
+
+evaluation_interval: 1m
+
+group_eval_order:
+  - sre-network-live-migration
+  - sre-network-live-migration-alerts
+
+tests:
+  - name: migration in progress longer than 30m per node
+    interval: 1m
+    input_series:
+      - series: 'cluster:nodes_roles{node="master-0",label_node_role_kubernetes_io="master"}'
+        values: '1x130'
+      - series: 'cluster:nodes_roles{node="master-1",label_node_role_kubernetes_io="master"}'
+        values: '1x130'
+      - series: 'cluster:nodes_roles{node="master-2",label_node_role_kubernetes_io="master"}'
+        values: '1x130'
+      - series: 'openshift_network_operator_live_migration_condition{type="NetworkTypeMigrationInProgress",job="network-operator",instance="10.0.0.1:9104"}'
+        values: '1x130'
+    alert_rule_test:
+      # Duration is 90m at this point, which is not above 5400s.
+      - eval_time: 90m
+        alertname: NetworkMigrationDelayedSRE
+        exp_alerts: []
+      # Duration is above the threshold, but "for: 1m" has not passed.
+      - eval_time: 91m
+        alertname: NetworkMigrationDelayedSRE
+        exp_alerts: []
+      - eval_time: 93m
+        alertname: NetworkMigrationDelayedSRE
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              namespace: openshift-network-operator
+            exp_annotations:
+              message: Live migration from SDN to OVN is taking much longer than expected to complete.
+
+  - name: short migration or no migration does not fire
+    interval: 1m
+    input_series:
+      - series: 'cluster:nodes_roles{node="master-0",label_node_role_kubernetes_io="master"}'
+        values: '1x130'
+      - series: 'cluster:nodes_roles{node="master-1",label_node_role_kubernetes_io="master"}'
+        values: '1x130'
+      - series: 'cluster:nodes_roles{node="master-2",label_node_role_kubernetes_io="master"}'
+        values: '1x130'
+      # In progress for 60m, which is below 90m, then done.
+      - series: 'openshift_network_operator_live_migration_condition{type="NetworkTypeMigrationInProgress",job="network-operator",instance="10.0.0.1:9104"}'
+        values: '1x60 0x70'
+      - series: 'openshift_network_operator_live_migration_condition{type="NetworkTypeMigrationBlocked",job="network-operator",instance="10.0.0.1:9104"}'
+        values: '1x130'
+    alert_rule_test:
+      - eval_time: 61m
+        alertname: NetworkMigrationDelayedSRE
+        exp_alerts: []
+      - eval_time: 125m
+        alertname: NetworkMigrationDelayedSRE
+        exp_alerts: []
+
+  - name: migration blocked for 5m
+    interval: 1m
+    input_series:
+      - series: 'openshift_network_operator_live_migration_blocked{reason="MachineConfigPoolNotReady",job="network-operator",instance="10.0.0.1:9104"}'
+        values: '1x30'
+    alert_rule_test:
+      - eval_time: 4m
+        alertname: NetworkMigrationBlocked
+        exp_alerts: []
+      - eval_time: 7m
+        alertname: NetworkMigrationBlocked
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              namespace: openshift-network-operator
+              reason: MachineConfigPoolNotReady
+              job: network-operator
+              instance: "10.0.0.1:9104"
+            exp_annotations:
+              message: Network operator cannot start the requested migration from SDN to OVN due to MachineConfigPoolNotReady.
+
+  - name: migration not blocked does not fire
+    interval: 1m
+    input_series:
+      - series: 'openshift_network_operator_live_migration_blocked{reason="",job="network-operator",instance="10.0.0.1:9104"}'
+        values: '0x30'
+    alert_rule_test:
+      - eval_time: 10m
+        alertname: NetworkMigrationBlocked
+        exp_alerts: []

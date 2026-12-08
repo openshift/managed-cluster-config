@@ -1,0 +1,37 @@
+# The regex matcher in absent() adds no labels to the result.
+rule_files:
+  - deploy/sre-prometheus/non-hcp/100-route-monitor-operator-probe-missing-console.PrometheusRule.yaml
+
+evaluation_interval: 1m
+
+tests:
+  - name: console probe_success is missing
+    interval: 1m
+    input_series:
+      - series: 'probe_success{probe_url="https://api.example.com/livez",namespace="openshift-route-monitor-operator"}'
+        values: '1x30'
+    alert_rule_test:
+      - eval_time: 14m
+        alertname: ConsoleProbeSuccessMetricMissingSRE
+        exp_alerts: []
+      - eval_time: 16m
+        alertname: ConsoleProbeSuccessMetricMissingSRE
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              namespace: openshift-route-monitor-operator
+            exp_annotations:
+              summary: "Console probe_success metric is missing"
+              description: "The probe_success metric for console endpoint from Route Monitor Operator has been absent for 15 minutes. This metric is critical for evaluating cluster health and SLO calculations. The Route Monitor Operator or its monitoring operands may not be functioning properly."
+              message: "probe_success metric for console endpoint is missing from Prometheus. Investigate Route Monitor Operator deployment and RouteMonitor resources in openshift-route-monitor-operator namespace."
+              runbook_url: "https://github.com/openshift/ops-sop/blob/master/v4/alerts/ConsoleProbeSuccessMetricMissingSRE.md"
+
+  - name: console probe_success is present
+    interval: 1m
+    input_series:
+      - series: 'probe_success{probe_url="https://console-openshift-console.apps.example.com",namespace="openshift-route-monitor-operator"}'
+        values: '1x30'
+    alert_rule_test:
+      - eval_time: 20m
+        alertname: ConsoleProbeSuccessMetricMissingSRE
+        exp_alerts: []

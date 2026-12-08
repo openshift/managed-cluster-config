@@ -1,0 +1,63 @@
+rule_files:
+  - deploy/sre-prometheus/fedramp/hive-prod/100-cgao-inactive-heartbeatmonitor.yaml
+
+evaluation_interval: 5m
+
+tests:
+  - name: inactive heartbeat monitor for longer than 120m, keeps firing for 30m after it recovers
+    interval: 5m
+    input_series:
+      # Inactive for samples 0 to 25 (0m to 125m), then active again.
+      - series: 'cgao_heartbeat_inactive{namespace="openshift-cgao",service_name="fedramp-hive-prod",job="cgao-metrics",instance="10.0.0.1:8080"}'
+        values: '1x25 0x50'
+    alert_rule_test:
+      # The condition is true, but "for: 120m" has not passed yet.
+      - eval_time: 115m
+        alertname: CgaoInactiveHeartbeat
+        exp_alerts: []
+      - eval_time: 125m
+        alertname: CgaoInactiveHeartbeat
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              namespace: openshift-cgao
+              service_name: fedramp-hive-prod
+              job: cgao-metrics
+              instance: "10.0.0.1:8080"
+            exp_annotations:
+              message: "The Goalert service for cluster fedramp-hive-prod has inactive heartbeatmonitor for 120m and requires SRE action."
+      # The series is 0 from 130m. "keep_firing_for: 30m" holds the alert until 155m.
+      - eval_time: 150m
+        alertname: CgaoInactiveHeartbeat
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              namespace: openshift-cgao
+              service_name: fedramp-hive-prod
+              job: cgao-metrics
+              instance: "10.0.0.1:8080"
+            exp_annotations:
+              message: "The Goalert service for cluster fedramp-hive-prod has inactive heartbeatmonitor for 120m and requires SRE action."
+      - eval_time: 165m
+        alertname: CgaoInactiveHeartbeat
+        exp_alerts: []
+
+  - name: active heartbeat monitor does not fire
+    interval: 5m
+    input_series:
+      - series: 'cgao_heartbeat_inactive{namespace="openshift-cgao",service_name="fedramp-hive-prod",job="cgao-metrics",instance="10.0.0.1:8080"}'
+        values: '0x50'
+    alert_rule_test:
+      - eval_time: 200m
+        alertname: CgaoInactiveHeartbeat
+        exp_alerts: []
+
+  - name: a short inactive period does not fire
+    interval: 5m
+    input_series:
+      - series: 'cgao_heartbeat_inactive{namespace="openshift-cgao",service_name="fedramp-hive-prod",job="cgao-metrics",instance="10.0.0.1:8080"}'
+        values: '1x10 0x40'
+    alert_rule_test:
+      - eval_time: 200m
+        alertname: CgaoInactiveHeartbeat
+        exp_alerts: []
