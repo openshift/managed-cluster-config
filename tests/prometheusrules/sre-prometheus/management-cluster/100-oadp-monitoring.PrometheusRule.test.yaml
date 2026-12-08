@@ -1,0 +1,95 @@
+rule_files:
+  - deploy/sre-prometheus/management-cluster/100-oadp-monitoring.PrometheusRule.yaml
+
+evaluation_interval: 5m
+
+tests:
+  - name: hourly backup failure
+    interval: 5m
+    input_series:
+      - series: 'velero_backup_failure_total{schedule="hourly-full-backup",namespace="openshift-adp",job="velero",instance="10.0.0.1:8085"}'
+        values: '0x12 1x40'
+      - series: 'velero_backup_failure_total{schedule="daily-full-backup",namespace="openshift-adp",job="velero",instance="10.0.0.1:8085"}'
+        values: '0x52'
+    alert_rule_test:
+      - eval_time: 65m
+        alertname: OADPHourlyBackupFailing
+        exp_alerts: []
+      - eval_time: 75m
+        alertname: OADPHourlyBackupFailing
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              namespace: openshift-monitoring
+              schedule: hourly-full-backup
+              job: velero
+              instance: "10.0.0.1:8085"
+            exp_annotations:
+              description: OADP had 1 hourly backup failures over the last 2 hours.
+              summary: OADP has issues creating hourly backups
+      - eval_time: 75m
+        alertname: OADPDailyBackupFailing
+        exp_alerts: []
+
+  - name: daily backup failure
+    interval: 5m
+    input_series:
+      - series: 'velero_backup_failure_total{schedule="daily-full-backup",namespace="openshift-adp",job="velero",instance="10.0.0.1:8085"}'
+        values: '0x12 1x40'
+      - series: 'velero_backup_failure_total{schedule="hourly-full-backup",namespace="openshift-adp",job="velero",instance="10.0.0.1:8085"}'
+        values: '0x52'
+    alert_rule_test:
+      - eval_time: 65m
+        alertname: OADPDailyBackupFailing
+        exp_alerts: []
+      - eval_time: 75m
+        alertname: OADPDailyBackupFailing
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              namespace: openshift-monitoring
+              schedule: daily-full-backup
+              job: velero
+              instance: "10.0.0.1:8085"
+            exp_annotations:
+              description: OADP had 1 daily backup failures over the last 24 hours.
+              summary: OADP has issues creating daily backups
+      - eval_time: 75m
+        alertname: OADPHourlyBackupFailing
+        exp_alerts: []
+
+  - name: backup deletion failure
+    interval: 5m
+    input_series:
+      - series: 'velero_backup_deletion_failure_total{namespace="openshift-adp",job="velero",instance="10.0.0.1:8085"}'
+        values: '0x12 1x40'
+    alert_rule_test:
+      - eval_time: 65m
+        alertname: OADPBackupDeletionFailing
+        exp_alerts: []
+      - eval_time: 75m
+        alertname: OADPBackupDeletionFailing
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              namespace: openshift-monitoring
+              job: velero
+              instance: "10.0.0.1:8085"
+            exp_annotations:
+              description: OADP had 1 backup deletion failures over the last 24 hours
+              summary: OADP has issues removing backups
+
+  - name: counters that do not increase do not fire
+    interval: 5m
+    input_series:
+      - series: 'velero_backup_failure_total{schedule="hourly-full-backup",namespace="openshift-adp",job="velero",instance="10.0.0.1:8085"}'
+        values: '3x52'
+      - series: 'velero_backup_deletion_failure_total{namespace="openshift-adp",job="velero",instance="10.0.0.1:8085"}'
+        values: '2x52'
+    alert_rule_test:
+      - eval_time: 75m
+        alertname: OADPHourlyBackupFailing
+        exp_alerts: []
+      - eval_time: 75m
+        alertname: OADPBackupDeletionFailing
+        exp_alerts: []

@@ -1,0 +1,37 @@
+rule_files:
+  - deploy/sre-prometheus/fedramp/100-avo-pendingAcceptance.PrometheusRule.yaml
+
+evaluation_interval: 1m
+
+tests:
+  - name: endpoint pending acceptance for 5m
+    interval: 1m
+    input_series:
+      - series: 'aws_vpce_operator_vpce_pendingAcceptance{namespace="openshift-example",name="vpce-cr",vpce_id="vpce-0abc",job="avo-metrics",instance="10.0.0.1:8080"}'
+        values: '1x20'
+    alert_rule_test:
+      - eval_time: 4m
+        alertname: VpcEndpointPendingAcceptance
+        exp_alerts: []
+      - eval_time: 6m
+        alertname: VpcEndpointPendingAcceptance
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              namespace: openshift-example
+              name: vpce-cr
+              vpce_id: vpce-0abc
+              job: avo-metrics
+              instance: "10.0.0.1:8080"
+            exp_annotations:
+              message: "The VPC Endpoint vpce-0abc created by openshift-example/vpce-cr has been in a pendingAcceptance state for 5m and requires SRE action."
+
+  - name: endpoint not pending does not fire
+    interval: 1m
+    input_series:
+      - series: 'aws_vpce_operator_vpce_pendingAcceptance{namespace="openshift-example",name="vpce-cr",vpce_id="vpce-0abc",job="avo-metrics",instance="10.0.0.1:8080"}'
+        values: '0x20'
+    alert_rule_test:
+      - eval_time: 10m
+        alertname: VpcEndpointPendingAcceptance
+        exp_alerts: []

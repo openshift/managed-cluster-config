@@ -1,0 +1,62 @@
+# The rule joins node-exporter on instance with cluster:nodes_roles, a platform
+# recording rule that is not in this repository. We give it as an input series.
+# In OpenShift the node-exporter instance label is the node name.
+rule_files:
+  - deploy/sre-prometheus/fedramp/100-disk-full.PrometheusRule.yaml
+
+evaluation_interval: 1m
+
+tests:
+  - name: root filesystem on a master below 15 percent free
+    interval: 1m
+    input_series:
+      - series: 'node_filesystem_avail_bytes{job="node-exporter",instance="master-0",device="/dev/sda4",fstype="xfs",mountpoint="/"}'
+        values: '10x20'
+      - series: 'node_filesystem_size_bytes{job="node-exporter",instance="master-0",device="/dev/sda4",fstype="xfs",mountpoint="/"}'
+        values: '100x20'
+      - series: 'cluster:nodes_roles{node="master-0",label_node_role_kubernetes_io="master"}'
+        values: '1x20'
+    alert_rule_test:
+      - eval_time: 4m
+        alertname: FedRAMPNodeFilesystemSpaceFillingUp
+        exp_alerts: []
+      - eval_time: 6m
+        alertname: FedRAMPNodeFilesystemSpaceFillingUp
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              namespace: openshift-monitoring
+              label_node_role_kubernetes_io: master
+              instance: master-0
+              mountpoint: /
+            exp_annotations:
+              message: "Critical - node file system almost full on master node, instance master-0.  master-0 is only 10% free."
+
+  - name: filtered out cases
+    interval: 1m
+    input_series:
+      # Exactly 15 percent free is not below the threshold.
+      - series: 'node_filesystem_avail_bytes{job="node-exporter",instance="master-1",device="/dev/sda4",fstype="xfs",mountpoint="/"}'
+        values: '15x20'
+      - series: 'node_filesystem_size_bytes{job="node-exporter",instance="master-1",device="/dev/sda4",fstype="xfs",mountpoint="/"}'
+        values: '100x20'
+      - series: 'cluster:nodes_roles{node="master-1",label_node_role_kubernetes_io="master"}'
+        values: '1x20'
+      # A worker node is not in the master|infra join.
+      - series: 'node_filesystem_avail_bytes{job="node-exporter",instance="worker-0",device="/dev/sda4",fstype="xfs",mountpoint="/"}'
+        values: '5x20'
+      - series: 'node_filesystem_size_bytes{job="node-exporter",instance="worker-0",device="/dev/sda4",fstype="xfs",mountpoint="/"}'
+        values: '100x20'
+      - series: 'cluster:nodes_roles{node="worker-0",label_node_role_kubernetes_io="worker"}'
+        values: '1x20'
+      # Another mountpoint is ignored.
+      - series: 'node_filesystem_avail_bytes{job="node-exporter",instance="infra-0",device="/dev/sdb",fstype="xfs",mountpoint="/var/lib/data"}'
+        values: '5x20'
+      - series: 'node_filesystem_size_bytes{job="node-exporter",instance="infra-0",device="/dev/sdb",fstype="xfs",mountpoint="/var/lib/data"}'
+        values: '100x20'
+      - series: 'cluster:nodes_roles{node="infra-0",label_node_role_kubernetes_io="infra"}'
+        values: '1x20'
+    alert_rule_test:
+      - eval_time: 15m
+        alertname: FedRAMPNodeFilesystemSpaceFillingUp
+        exp_alerts: []

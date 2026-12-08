@@ -1,0 +1,63 @@
+rule_files:
+  - deploy/sre-prometheus/pre-4.8/100-csv-abnormal.PrometheusRule.yaml
+
+evaluation_interval: 5m
+
+tests:
+  - name: csv replacing in a platform namespace, warning at 30m and critical at 4h
+    interval: 5m
+    input_series:
+      - series: 'csv_abnormal{name="example-operator.v1.0.0",version="1.0.0",phase="Replacing",reason="ReplacementStarted",exported_namespace="openshift-example",namespace="openshift-operator-lifecycle-manager",job="olm-operator-metrics"}'
+        values: '1x60'
+    alert_rule_test:
+      - eval_time: 25m
+        alertname: CsvAbnormalReplacingOver30MinSRE
+        exp_alerts: []
+      - eval_time: 35m
+        alertname: CsvAbnormalReplacingOver30MinSRE
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              namespace: openshift-operator-lifecycle-manager
+              exported_namespace: openshift-example
+              name: example-operator.v1.0.0
+              version: 1.0.0
+              phase: Replacing
+              reason: ReplacementStarted
+              job: olm-operator-metrics
+            exp_annotations:
+              message: "CSV example-operator.v1.0.0 version 1.0.0 is in an abnormal state. Reason: ReplacementStarted"
+              link: "https://github.com/openshift/ops-sop/blob/master/v4/alerts/CsvAbnormalSRE.md"
+      - eval_time: 235m
+        alertname: CsvAbnormalReplacingOver4HrSRE
+        exp_alerts: []
+      - eval_time: 245m
+        alertname: CsvAbnormalReplacingOver4HrSRE
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              namespace: openshift-operator-lifecycle-manager
+              exported_namespace: openshift-example
+              name: example-operator.v1.0.0
+              version: 1.0.0
+              phase: Replacing
+              reason: ReplacementStarted
+              job: olm-operator-metrics
+            exp_annotations:
+              message: "CSV example-operator.v1.0.0 version 1.0.0 is in an abnormal state. Reason: ReplacementStarted"
+              link: "https://github.com/openshift/ops-sop/blob/master/v4/alerts/CsvAbnormalSRE.md"
+
+  - name: succeeded phase or customer namespace does not fire
+    interval: 5m
+    input_series:
+      - series: 'csv_abnormal{name="example-operator.v1.0.0",version="1.0.0",phase="Succeeded",reason="InstallSucceeded",exported_namespace="openshift-example",namespace="openshift-operator-lifecycle-manager",job="olm-operator-metrics"}'
+        values: '1x60'
+      - series: 'csv_abnormal{name="customer-operator.v1.0.0",version="1.0.0",phase="Failed",reason="InstallFailed",exported_namespace="customer-app",namespace="openshift-operator-lifecycle-manager",job="olm-operator-metrics"}'
+        values: '1x60'
+    alert_rule_test:
+      - eval_time: 245m
+        alertname: CsvAbnormalReplacingOver30MinSRE
+        exp_alerts: []
+      - eval_time: 245m
+        alertname: CsvAbnormalReplacingOver4HrSRE
+        exp_alerts: []

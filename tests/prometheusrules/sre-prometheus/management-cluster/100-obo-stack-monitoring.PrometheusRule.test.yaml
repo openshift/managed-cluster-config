@@ -1,0 +1,223 @@
+# COOWorkloadDegradedSRE has three rules. They differ by the "cause" label.
+# absent() returns the labels from its equality matchers, and the rule then
+# replaces namespace.
+rule_files:
+  - deploy/sre-prometheus/management-cluster/100-obo-stack-monitoring.PrometheusRule.yml
+
+evaluation_interval: 1m
+
+tests:
+  - name: one COO deployment is missing
+    interval: 1m
+    input_series:
+      - series: 'kube_deployment_status_replicas{deployment="obo-prometheus-operator",namespace="openshift-operators",job="kube-state-metrics"}'
+        values: '1x30'
+      - series: 'kube_deployment_status_replicas{deployment="obo-prometheus-operator-admission-webhook",namespace="openshift-operators",job="kube-state-metrics"}'
+        values: '1x30'
+    alert_rule_test:
+      - eval_time: 14m
+        alertname: COOStackMissingSRE
+        exp_alerts: []
+      - eval_time: 16m
+        alertname: COOStackMissingSRE
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              namespace: openshift-operators
+              deployment: observability-operator
+            exp_annotations:
+              summary: "Cluster Observability Operator or one of its component is absent from the Management Cluster"
+              description: |
+                The following Cluster Observability Operator (COO) component is absent or has failed to be deployed in the Management Cluster for last 15 mins:
+                observability-operator deployment
+              runbook_url: https://github.com/openshift/ops-sop/blob/master/hypershift/alerts/COOStackMissingSRE.md
+
+  - name: all COO deployments are present
+    interval: 1m
+    input_series:
+      - series: 'kube_deployment_status_replicas{deployment="obo-prometheus-operator",namespace="openshift-operators",job="kube-state-metrics"}'
+        values: '1x30'
+      - series: 'kube_deployment_status_replicas{deployment="obo-prometheus-operator-admission-webhook",namespace="openshift-operators",job="kube-state-metrics"}'
+        values: '1x30'
+      - series: 'kube_deployment_status_replicas{deployment="observability-operator",namespace="openshift-operators",job="kube-state-metrics"}'
+        values: '1x30'
+    alert_rule_test:
+      - eval_time: 20m
+        alertname: COOStackMissingSRE
+        exp_alerts: []
+
+  - name: COO deployment has unavailable replicas
+    interval: 1m
+    input_series:
+      - series: 'kube_deployment_spec_replicas{deployment="observability-operator",namespace="openshift-operators",job="kube-state-metrics"}'
+        values: '2x30'
+      - series: 'kube_deployment_status_replicas_available{deployment="observability-operator",namespace="openshift-operators",job="kube-state-metrics"}'
+        values: '1x30'
+      # Same shortfall in a deployment that the rule does not select.
+      - series: 'kube_deployment_spec_replicas{deployment="other",namespace="openshift-operators",job="kube-state-metrics"}'
+        values: '2x30'
+      - series: 'kube_deployment_status_replicas_available{deployment="other",namespace="openshift-operators",job="kube-state-metrics"}'
+        values: '0x30'
+      # Fully available obo deployment.
+      - series: 'kube_deployment_spec_replicas{deployment="obo-prometheus-operator",namespace="openshift-operators",job="kube-state-metrics"}'
+        values: '1x30'
+      - series: 'kube_deployment_status_replicas_available{deployment="obo-prometheus-operator",namespace="openshift-operators",job="kube-state-metrics"}'
+        values: '1x30'
+    alert_rule_test:
+      - eval_time: 14m
+        alertname: COOStackDegradedSRE
+        exp_alerts: []
+      - eval_time: 16m
+        alertname: COOStackDegradedSRE
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              namespace: openshift-operators
+              deployment: observability-operator
+              job: kube-state-metrics
+            exp_annotations:
+              summary: "Cluster Observability Operator or one of its component is not ready"
+              description: "1 replicas are not ready out of total required replicas for the Cluster Observability Operator (COO) observability-operator deployment"
+              runbook_url: https://github.com/openshift/ops-sop/blob/master/hypershift/alerts/COOStackDegradedSRE.md
+
+  - name: one COO workload statefulset is missing
+    interval: 1m
+    input_series:
+      - series: 'kube_statefulset_status_replicas{statefulset="prometheus-hypershift-monitoring-stack",namespace="openshift-observability-operator",job="kube-state-metrics"}'
+        values: '1x30'
+      - series: 'kube_statefulset_status_replicas{statefulset="alertmanager-hypershift-monitoring-stack",namespace="openshift-observability-operator",job="kube-state-metrics"}'
+        values: '1x30'
+      - series: 'kube_statefulset_status_replicas{statefulset="prometheus-rhobs-hypershift-monitoring-stack",namespace="openshift-observability-operator",job="kube-state-metrics"}'
+        values: '1x30'
+    alert_rule_test:
+      - eval_time: 14m
+        alertname: COOWorkloadMissingSRE
+        exp_alerts: []
+      - eval_time: 16m
+        alertname: COOWorkloadMissingSRE
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              namespace: openshift-observability-operator
+              statefulset: alertmanager-rhobs-hypershift-monitoring-stack
+            exp_annotations:
+              summary: "Cluster Observability Operator workload is absent from the Management Cluster"
+              description: |
+                The following Cluster Observability Operator (COO) workload is absent or has failed to be deployed in the Management Cluster for last 15 mins:
+                alertmanager-rhobs-hypershift-monitoring-stack statefulset
+              runbook_url: https://github.com/openshift/ops-sop/blob/master/hypershift/alerts/COOWorkloadMissingSRE.md
+
+  - name: all COO workload statefulsets are present
+    interval: 1m
+    input_series:
+      - series: 'kube_statefulset_status_replicas{statefulset="prometheus-hypershift-monitoring-stack",namespace="openshift-observability-operator",job="kube-state-metrics"}'
+        values: '1x30'
+      - series: 'kube_statefulset_status_replicas{statefulset="alertmanager-hypershift-monitoring-stack",namespace="openshift-observability-operator",job="kube-state-metrics"}'
+        values: '1x30'
+      - series: 'kube_statefulset_status_replicas{statefulset="prometheus-rhobs-hypershift-monitoring-stack",namespace="openshift-observability-operator",job="kube-state-metrics"}'
+        values: '1x30'
+      - series: 'kube_statefulset_status_replicas{statefulset="alertmanager-rhobs-hypershift-monitoring-stack",namespace="openshift-observability-operator",job="kube-state-metrics"}'
+        values: '1x30'
+    alert_rule_test:
+      - eval_time: 20m
+        alertname: COOWorkloadMissingSRE
+        exp_alerts: []
+
+  - name: statefulset pods not ready for 60m
+    interval: 1m
+    input_series:
+      - series: 'kube_statefulset_replicas{statefulset="prometheus-hypershift-monitoring-stack",namespace="openshift-observability-operator",job="kube-state-metrics"}'
+        values: '2x80'
+      - series: 'kube_statefulset_status_replicas_ready{statefulset="prometheus-hypershift-monitoring-stack",namespace="openshift-observability-operator",job="kube-state-metrics"}'
+        values: '1x80'
+      # Ready statefulset in the same namespace.
+      - series: 'kube_statefulset_replicas{statefulset="alertmanager-hypershift-monitoring-stack",namespace="openshift-observability-operator",job="kube-state-metrics"}'
+        values: '2x80'
+      - series: 'kube_statefulset_status_replicas_ready{statefulset="alertmanager-hypershift-monitoring-stack",namespace="openshift-observability-operator",job="kube-state-metrics"}'
+        values: '2x80'
+      # Not ready, but in another namespace.
+      - series: 'kube_statefulset_replicas{statefulset="other",namespace="customer-ns",job="kube-state-metrics"}'
+        values: '2x80'
+      - series: 'kube_statefulset_status_replicas_ready{statefulset="other",namespace="customer-ns",job="kube-state-metrics"}'
+        values: '0x80'
+    alert_rule_test:
+      - eval_time: 59m
+        alertname: COOWorkloadDegradedSRE
+        exp_alerts: []
+      - eval_time: 61m
+        alertname: COOWorkloadDegradedSRE
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              namespace: openshift-observability-operator
+              cause: "Pods in the 'openshift-observability-operator' namespace are not all ready"
+              statefulset: prometheus-hypershift-monitoring-stack
+              job: kube-state-metrics
+            exp_annotations:
+              summary: "Some pods in the 'openshift-observability-operator' namespace are not ready"
+              description: "At least one pod in the 'openshift-observability-operator' namespace has not been ready for the last 60 minutes."
+              runbook_url: https://github.com/openshift/ops-sop/blob/master/hypershift/alerts/COOWorkloadDegradedSRE.md
+
+  - name: container restarting repeatedly for 30m
+    interval: 1m
+    input_series:
+      - series: 'kube_pod_container_status_restarts_total{namespace="openshift-observability-operator",pod="prometheus-hypershift-monitoring-stack-0",container="prometheus",job="kube-state-metrics"}'
+        values: '0+1x60'
+      # A counter that does not change.
+      - series: 'kube_pod_container_status_restarts_total{namespace="openshift-observability-operator",pod="alertmanager-hypershift-monitoring-stack-0",container="alertmanager",job="kube-state-metrics"}'
+        values: '5x60'
+      # Restarting, but in another namespace.
+      - series: 'kube_pod_container_status_restarts_total{namespace="customer-ns",pod="app-0",container="app",job="kube-state-metrics"}'
+        values: '0+1x60'
+    alert_rule_test:
+      - eval_time: 29m
+        alertname: COOWorkloadDegradedSRE
+        exp_alerts: []
+      - eval_time: 32m
+        alertname: COOWorkloadDegradedSRE
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              namespace: openshift-observability-operator
+              cause: "Pod containers in the 'openshift-observability-operator' namespace are restarting"
+              pod: prometheus-hypershift-monitoring-stack-0
+              container: prometheus
+              job: kube-state-metrics
+            exp_annotations:
+              summary: "Some pod in the 'openshift-observability-operator' namespace is stuck in a restart loop"
+              description: "Pod prometheus-hypershift-monitoring-stack-0 in the 'openshift-observability-operator' namespace has been stuck in restarts for the last 30 minutes."
+              runbook_url: https://github.com/openshift/ops-sop/blob/master/hypershift/alerts/COOWorkloadDegradedSRE.md
+
+  - name: remote write failure ratio above 0.1 percent for 15m
+    interval: 1m
+    input_series:
+      # 1 percent of samples fail.
+      - series: 'prometheus_remote_storage_samples_failed_total{namespace="openshift-observability-operator",pod="prometheus-hypershift-monitoring-stack-0",url="https://rhobs.example.com/api/v1/receive",remote_name="abc123",job="prometheus-operated"}'
+        values: '0+1x60'
+      - series: 'prometheus_remote_storage_samples_total{namespace="openshift-observability-operator",pod="prometheus-hypershift-monitoring-stack-0",url="https://rhobs.example.com/api/v1/receive",remote_name="abc123",job="prometheus-operated"}'
+        values: '0+100x60'
+      # 0.01 percent of samples fail, below the threshold.
+      - series: 'prometheus_remote_storage_samples_failed_total{namespace="openshift-observability-operator",pod="prometheus-hypershift-monitoring-stack-1",url="https://telemeter.example.com/upload",remote_name="def456",job="prometheus-operated"}'
+        values: '0+1x60'
+      - series: 'prometheus_remote_storage_samples_total{namespace="openshift-observability-operator",pod="prometheus-hypershift-monitoring-stack-1",url="https://telemeter.example.com/upload",remote_name="def456",job="prometheus-operated"}'
+        values: '0+10000x60'
+    alert_rule_test:
+      - eval_time: 14m
+        alertname: COOWorkloadDegradedSRE
+        exp_alerts: []
+      - eval_time: 21m
+        alertname: COOWorkloadDegradedSRE
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              namespace: openshift-observability-operator
+              cause: "Prometheus pods in the 'openshift-observability-operator' namespace cannot remote write to telemeter or RHOBS"
+              pod: prometheus-hypershift-monitoring-stack-0
+              url: https://rhobs.example.com/api/v1/receive
+              remote_name: abc123
+              job: prometheus-operated
+            exp_annotations:
+              summary: "Some pods in the 'openshift-observability-operator' namespace cannot remote write to telemeter or RHOBS"
+              description: |
+                1% of the time series cannot be sent to https://rhobs.example.com/api/v1/receive
+              runbook_url: https://github.com/openshift/ops-sop/blob/master/hypershift/alerts/COOWorkloadDegradedSRE.md

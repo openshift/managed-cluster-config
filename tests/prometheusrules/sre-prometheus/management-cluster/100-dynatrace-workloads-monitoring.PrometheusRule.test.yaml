@@ -1,0 +1,347 @@
+rule_files:
+  - deploy/sre-prometheus/management-cluster/100-dynatrace-workloads-monitoring.PrometheusRule.yaml
+
+evaluation_interval: 1m
+
+tests:
+  # Webhook deployment missing, everything else present.
+  - name: stack down when the webhook deployment is absent
+    interval: 1m
+    input_series:
+      - series: 'kube_deployment_status_replicas{deployment="dynatrace-operator",namespace="dynatrace",job="kube-state-metrics"}'
+        values: '1x30'
+      - series: 'kube_deployment_status_replicas{deployment="opentelemetry-dynatrace-collector",namespace="dynatrace",job="kube-state-metrics"}'
+        values: '1x30'
+      - series: 'kube_statefulset_status_replicas{statefulset="hs-mc-abc-activegate",namespace="dynatrace",job="kube-state-metrics"}'
+        values: '1x30'
+      - series: 'kube_daemonset_status_desired_number_scheduled{daemonset="hs-mc-abc-oneagent",namespace="dynatrace",job="kube-state-metrics"}'
+        values: '1x30'
+    alert_rule_test:
+      - eval_time: 14m
+        alertname: DynatraceMonitoringStackDownSRE
+        exp_alerts: []
+      - eval_time: 16m
+        alertname: DynatraceMonitoringStackDownSRE
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              namespace: dynatrace
+              deployment: dynatrace-webhook
+            exp_annotations:
+              summary: "Dynatrace Workload(s) are absent or have failed to deploy on the Management Cluster"
+              description: "The following Dynatrace Workload(s) are absent or have failed to be deployed the Management Cluster for last 15 mins:\n dynatrace-webhook Deployment \n\n\n"
+              SOP: https://github.com/openshift/ops-sop/blob/master/dynatrace/alerts/DynatraceMonitoringStackDownSRE.md
+
+  - name: stack down when the activegate statefulset is absent
+    interval: 1m
+    input_series:
+      - series: 'kube_deployment_status_replicas{deployment="dynatrace-operator",namespace="dynatrace",job="kube-state-metrics"}'
+        values: '1x30'
+      - series: 'kube_deployment_status_replicas{deployment="dynatrace-webhook",namespace="dynatrace",job="kube-state-metrics"}'
+        values: '1x30'
+      - series: 'kube_deployment_status_replicas{deployment="opentelemetry-dynatrace-collector",namespace="dynatrace",job="kube-state-metrics"}'
+        values: '1x30'
+      - series: 'kube_daemonset_status_desired_number_scheduled{daemonset="hs-mc-abc-oneagent",namespace="dynatrace",job="kube-state-metrics"}'
+        values: '1x30'
+    alert_rule_test:
+      - eval_time: 16m
+        alertname: DynatraceMonitoringStackDownSRE
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              namespace: dynatrace
+            exp_annotations:
+              summary: "Dynatrace Workload(s) are absent or have failed to deploy on the Management Cluster"
+              description: "The following Dynatrace Workload(s) are absent or have failed to be deployed the Management Cluster for last 15 mins:\n\n\n\n"
+              SOP: https://github.com/openshift/ops-sop/blob/master/dynatrace/alerts/DynatraceMonitoringStackDownSRE.md
+
+  - name: stack down does not fire when all workloads are present
+    interval: 1m
+    input_series:
+      - series: 'kube_deployment_status_replicas{deployment="dynatrace-operator",namespace="dynatrace",job="kube-state-metrics"}'
+        values: '1x30'
+      - series: 'kube_deployment_status_replicas{deployment="dynatrace-webhook",namespace="dynatrace",job="kube-state-metrics"}'
+        values: '1x30'
+      - series: 'kube_deployment_status_replicas{deployment="opentelemetry-dynatrace-collector",namespace="dynatrace",job="kube-state-metrics"}'
+        values: '1x30'
+      - series: 'kube_statefulset_status_replicas{statefulset="hs-mc-abc-activegate",namespace="dynatrace",job="kube-state-metrics"}'
+        values: '1x30'
+      - series: 'kube_daemonset_status_desired_number_scheduled{daemonset="hs-mc-abc-oneagent",namespace="dynatrace",job="kube-state-metrics"}'
+        values: '1x30'
+    alert_rule_test:
+      - eval_time: 20m
+        alertname: DynatraceMonitoringStackDownSRE
+        exp_alerts: []
+
+  - name: operator and webhook degraded when replicas are not available
+    interval: 1m
+    input_series:
+      - series: 'kube_deployment_spec_replicas{deployment="dynatrace-operator",namespace="dynatrace",job="kube-state-metrics",instance="ksm:8443"}'
+        values: '2x30'
+      - series: 'kube_deployment_status_replicas_available{deployment="dynatrace-operator",namespace="dynatrace",job="kube-state-metrics",instance="ksm:8443"}'
+        values: '1x30'
+      - series: 'kube_deployment_spec_replicas{deployment="dynatrace-webhook",namespace="dynatrace",job="kube-state-metrics",instance="ksm:8443"}'
+        values: '3x30'
+      - series: 'kube_deployment_status_replicas_available{deployment="dynatrace-webhook",namespace="dynatrace",job="kube-state-metrics",instance="ksm:8443"}'
+        values: '1x30'
+    alert_rule_test:
+      - eval_time: 14m
+        alertname: DynatraceOperatorDegradedSRE
+        exp_alerts: []
+      - eval_time: 16m
+        alertname: DynatraceOperatorDegradedSRE
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              namespace: dynatrace
+              job: kube-state-metrics
+            exp_annotations:
+              summary: "The Dynatrace Operator is Degraded"
+              description: "1 replicas are not running out of total required replicas for the Dynatrace Operator"
+              SOP: https://github.com/openshift/ops-sop/blob/master/dynatrace/alerts/DynatraceOperatorDegradedSRE.md
+      - eval_time: 14m
+        alertname: DynatraceWebhookDegradedSRE
+        exp_alerts: []
+      - eval_time: 16m
+        alertname: DynatraceWebhookDegradedSRE
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              namespace: dynatrace
+              job: kube-state-metrics
+            exp_annotations:
+              summary: "Dynatrace Webhook is Degraded"
+              description: "2 replicas are not running out of total required replicas for the Dynatrace Webhook"
+              SOP: https://github.com/openshift/ops-sop/blob/master/dynatrace/alerts/DynatraceWebhookDegradedSRE.md
+
+  - name: operator and webhook with all replicas available do not fire
+    interval: 1m
+    input_series:
+      - series: 'kube_deployment_spec_replicas{deployment="dynatrace-operator",namespace="dynatrace",job="kube-state-metrics",instance="ksm:8443"}'
+        values: '2x30'
+      - series: 'kube_deployment_status_replicas_available{deployment="dynatrace-operator",namespace="dynatrace",job="kube-state-metrics",instance="ksm:8443"}'
+        values: '2x30'
+      - series: 'kube_deployment_spec_replicas{deployment="dynatrace-webhook",namespace="other",job="kube-state-metrics",instance="ksm:8443"}'
+        values: '3x30'
+      - series: 'kube_deployment_status_replicas_available{deployment="dynatrace-webhook",namespace="other",job="kube-state-metrics",instance="ksm:8443"}'
+        values: '1x30'
+    alert_rule_test:
+      - eval_time: 20m
+        alertname: DynatraceOperatorDegradedSRE
+        exp_alerts: []
+      - eval_time: 20m
+        alertname: DynatraceWebhookDegradedSRE
+        exp_alerts: []
+
+  - name: otel collector with unavailable replicas
+    interval: 1m
+    input_series:
+      - series: 'kube_deployment_status_replicas_unavailable{deployment="opentelemetry-dynatrace-collector",namespace="dynatrace",job="kube-state-metrics",instance="ksm:8443"}'
+        values: '1x20'
+      - series: 'kube_deployment_status_replicas_unavailable{deployment="dynatrace-operator",namespace="dynatrace",job="kube-state-metrics",instance="ksm:8443"}'
+        values: '1x20'
+    alert_rule_test:
+      - eval_time: 4m
+        alertname: DynatraceOpenTelemetryCollectorDownSRE
+        exp_alerts: []
+      - eval_time: 6m
+        alertname: DynatraceOpenTelemetryCollectorDownSRE
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              namespace: dynatrace
+              deployment: opentelemetry-dynatrace-collector
+              job: kube-state-metrics
+              instance: "ksm:8443"
+            exp_annotations:
+              summary: "Dynatrace OTEL Collector is Degraded"
+              description: "1 replicas are not running out of total required replicas for the OpenTelemetry Dynatrace Collector"
+              SOP: https://github.com/openshift/ops-sop/blob/master/dynatrace/alerts/DynatraceOpenTelemetryCollectorDownSRE.md
+
+  - name: otel collector with no unavailable replicas does not fire
+    interval: 1m
+    input_series:
+      - series: 'kube_deployment_status_replicas_unavailable{deployment="opentelemetry-dynatrace-collector",namespace="dynatrace",job="kube-state-metrics",instance="ksm:8443"}'
+        values: '0x20'
+    alert_rule_test:
+      - eval_time: 10m
+        alertname: DynatraceOpenTelemetryCollectorDownSRE
+        exp_alerts: []
+
+  - name: pod restarts keep increasing
+    interval: 1m
+    input_series:
+      - series: 'kube_pod_container_status_restarts_total{namespace="dynatrace",pod="dynatrace-operator-abc",container="operator",job="kube-state-metrics",instance="ksm:8443"}'
+        values: '0+1x60'
+      - series: 'kube_pod_container_status_restarts_total{namespace="customer",pod="app-abc",container="app",job="kube-state-metrics",instance="ksm:8443"}'
+        values: '0+1x60'
+    alert_rule_test:
+      - eval_time: 14m
+        alertname: DynatracePodRestartsStuckSRE
+        exp_alerts: []
+      - eval_time: 17m
+        alertname: DynatracePodRestartsStuckSRE
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              namespace: dynatrace
+              pod: dynatrace-operator-abc
+              container: operator
+              job: kube-state-metrics
+              instance: "ksm:8443"
+            exp_annotations:
+              summary: "Pod Restarts Stuck Alert"
+              description: "At least one pod in the 'dynatrace' namespace has been stuck in restarts for the last 15 minutes."
+              SOP: https://github.com/openshift/ops-sop/blob/master/dynatrace/alerts/DynatracePodRestartsStuckSRE.md
+
+  - name: pod restarts that stopped increasing do not fire
+    interval: 1m
+    input_series:
+      - series: 'kube_pod_container_status_restarts_total{namespace="dynatrace",pod="dynatrace-operator-abc",container="operator",job="kube-state-metrics",instance="ksm:8443"}'
+        values: '3x60'
+    alert_rule_test:
+      - eval_time: 40m
+        alertname: DynatracePodRestartsStuckSRE
+        exp_alerts: []
+
+  # One alert name with four rules. The state and daemonset/statefulset labels tell them apart.
+  - name: dynakube oneagent daemonset pod missing
+    interval: 1m
+    input_series:
+      - series: 'kube_pod_info{namespace="dynatrace",pod="other-abc",created_by_kind="Deployment",created_by_name="other",job="kube-state-metrics"}'
+        values: '1x80'
+      - series: 'kube_statefulset_metadata_generation{namespace="dynatrace",statefulset="hs-mc-abc-activegate",job="kube-state-metrics"}'
+        values: '1x80'
+    alert_rule_test:
+      - eval_time: 59m
+        alertname: DynatraceDynakubeComponentsDegradedSRE
+        exp_alerts: []
+      - eval_time: 61m
+        alertname: DynatraceDynakubeComponentsDegradedSRE
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              namespace: dynatrace
+              daemonset: hcp-workload-oneagent
+              created_by_kind: DaemonSet
+              state: missing
+            exp_annotations:
+              SOP: https://github.com/openshift/ops-sop/blob/master/dynatrace/docs/troubleshooting/dynakube.md
+              description: HCP workload oneagent daemonset in the 'dynatrace' namespace is missing for 60 minutes.
+              summary: HCP workload oneagent daemonset missing
+
+  - name: dynakube oneagent daemonset pod present does not fire
+    interval: 1m
+    input_series:
+      - series: 'kube_pod_info{namespace="dynatrace",pod="hs-mc-abc-oneagent-x",created_by_kind="DaemonSet",created_by_name="hs-mc-abc-oneagent",job="kube-state-metrics"}'
+        values: '1x80'
+      - series: 'kube_statefulset_metadata_generation{namespace="dynatrace",statefulset="hs-mc-abc-activegate",job="kube-state-metrics"}'
+        values: '1x80'
+    alert_rule_test:
+      - eval_time: 70m
+        alertname: DynatraceDynakubeComponentsDegradedSRE
+        exp_alerts: []
+
+  - name: dynakube oneagent daemonset degraded
+    interval: 1m
+    input_series:
+      - series: 'kube_pod_info{namespace="dynatrace",pod="hs-mc-abc-oneagent-x",created_by_kind="DaemonSet",created_by_name="hs-mc-abc-oneagent",job="kube-state-metrics"}'
+        values: '1x80'
+      - series: 'kube_statefulset_metadata_generation{namespace="dynatrace",statefulset="hs-mc-abc-activegate",job="kube-state-metrics"}'
+        values: '1x80'
+      - series: 'kube_daemonset_status_desired_number_scheduled{namespace="dynatrace",daemonset="hs-mc-abc-oneagent",job="kube-state-metrics",instance="ksm:8443"}'
+        values: '3x80'
+      - series: 'kube_daemonset_status_number_ready{namespace="dynatrace",daemonset="hs-mc-abc-oneagent",job="kube-state-metrics",instance="ksm:8443"}'
+        values: '2x80'
+    alert_rule_test:
+      - eval_time: 59m
+        alertname: DynatraceDynakubeComponentsDegradedSRE
+        exp_alerts: []
+      - eval_time: 61m
+        alertname: DynatraceDynakubeComponentsDegradedSRE
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              namespace: dynatrace
+              daemonset: hcp-workload-oneagent
+              state: degraded
+              job: kube-state-metrics
+              instance: "ksm:8443"
+            exp_annotations:
+              summary: "HCP workload oneagent pods degraded"
+              description: "At least one HCP workload oneagent pod in the 'dynatrace' namespace is not available for 60 minutes."
+              SOP: https://github.com/openshift/ops-sop/blob/master/dynatrace/docs/troubleshooting/dynakube.md
+
+  - name: dynakube activegate statefulset missing
+    interval: 1m
+    input_series:
+      - series: 'kube_pod_info{namespace="dynatrace",pod="hs-mc-abc-oneagent-x",created_by_kind="DaemonSet",created_by_name="hs-mc-abc-oneagent",job="kube-state-metrics"}'
+        values: '1x80'
+      - series: 'kube_statefulset_metadata_generation{namespace="dynatrace",statefulset="other",job="kube-state-metrics"}'
+        values: '1x80'
+    alert_rule_test:
+      - eval_time: 59m
+        alertname: DynatraceDynakubeComponentsDegradedSRE
+        exp_alerts: []
+      - eval_time: 61m
+        alertname: DynatraceDynakubeComponentsDegradedSRE
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              namespace: dynatrace
+              statefulset: activegate
+              state: missing
+            exp_annotations:
+              SOP: https://github.com/openshift/ops-sop/blob/master/dynatrace/docs/troubleshooting/dynakube.md
+              description: Activegate statefulset in the 'dynatrace' namespace is missing for 60 minutes.
+              summary: Dynatrace Activegate statefulset missing
+
+  - name: dynakube activegate statefulset degraded
+    interval: 1m
+    input_series:
+      - series: 'kube_pod_info{namespace="dynatrace",pod="hs-mc-abc-oneagent-x",created_by_kind="DaemonSet",created_by_name="hs-mc-abc-oneagent",job="kube-state-metrics"}'
+        values: '1x80'
+      - series: 'kube_statefulset_metadata_generation{namespace="dynatrace",statefulset="hs-mc-abc-activegate",job="kube-state-metrics"}'
+        values: '1x80'
+      - series: 'kube_statefulset_replicas{namespace="dynatrace",statefulset="hs-mc-abc-activegate",job="kube-state-metrics",instance="ksm:8443"}'
+        values: '2x80'
+      - series: 'kube_statefulset_status_replicas_ready{namespace="dynatrace",statefulset="hs-mc-abc-activegate",job="kube-state-metrics",instance="ksm:8443"}'
+        values: '1x80'
+    alert_rule_test:
+      - eval_time: 59m
+        alertname: DynatraceDynakubeComponentsDegradedSRE
+        exp_alerts: []
+      - eval_time: 61m
+        alertname: DynatraceDynakubeComponentsDegradedSRE
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              namespace: dynatrace
+              statefulset: activegate
+              state: degraded
+              job: kube-state-metrics
+              instance: "ksm:8443"
+            exp_annotations:
+              summary: "Dynatrace Activegate pods degraded"
+              description: "At least one activegate pod in the 'dynatrace' namespace is not available for 60 minutes."
+              SOP: https://github.com/openshift/ops-sop/blob/master/dynatrace/docs/troubleshooting/dynakube.md
+
+  - name: dynakube components healthy do not fire
+    interval: 1m
+    input_series:
+      - series: 'kube_pod_info{namespace="dynatrace",pod="hs-mc-abc-oneagent-x",created_by_kind="DaemonSet",created_by_name="hs-mc-abc-oneagent",job="kube-state-metrics"}'
+        values: '1x80'
+      - series: 'kube_statefulset_metadata_generation{namespace="dynatrace",statefulset="hs-mc-abc-activegate",job="kube-state-metrics"}'
+        values: '1x80'
+      - series: 'kube_statefulset_replicas{namespace="dynatrace",statefulset="hs-mc-abc-activegate",job="kube-state-metrics",instance="ksm:8443"}'
+        values: '2x80'
+      - series: 'kube_statefulset_status_replicas_ready{namespace="dynatrace",statefulset="hs-mc-abc-activegate",job="kube-state-metrics",instance="ksm:8443"}'
+        values: '2x80'
+      - series: 'kube_daemonset_status_desired_number_scheduled{namespace="dynatrace",daemonset="hs-mc-abc-oneagent",job="kube-state-metrics",instance="ksm:8443"}'
+        values: '3x80'
+      - series: 'kube_daemonset_status_number_ready{namespace="dynatrace",daemonset="hs-mc-abc-oneagent",job="kube-state-metrics",instance="ksm:8443"}'
+        values: '3x80'
+    alert_rule_test:
+      - eval_time: 70m
+        alertname: DynatraceDynakubeComponentsDegradedSRE
+        exp_alerts: []

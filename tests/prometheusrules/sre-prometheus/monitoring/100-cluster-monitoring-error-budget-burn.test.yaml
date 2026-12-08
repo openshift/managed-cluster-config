@@ -109,3 +109,68 @@ tests:
       - eval_time: 20m
         alertname: ClusterMonitoringErrorBudgetBurnSRE
         exp_alerts: []
+
+  # UserWorkloadMonitoringErrorBudgetBurn also has two rules with one name:
+  # a warning rule (5m and 1h windows, "for: 2m") and a critical rule
+  # (30m and 6h windows, "for: 15m"). They only read series whose reason
+  # mentions UserWorkload.
+  - name: user workload monitoring is down, the warning rule fires first and the critical rule after 15m
+    interval: 1m
+    input_series:
+      - series: 'cluster_operator_up{name="monitoring",reason="UserWorkloadMonitoringDegraded"}'
+        values: '0x120'
+    alert_rule_test:
+      # The condition is true, but "for: 2m" has not passed yet.
+      - eval_time: 1m
+        alertname: UserWorkloadMonitoringErrorBudgetBurn
+        exp_alerts: []
+      - eval_time: 3m
+        alertname: UserWorkloadMonitoringErrorBudgetBurn
+        exp_alerts:
+          - exp_labels: &uwm_warning_labels
+              severity: warning
+              namespace: openshift-monitoring
+              long_window: 1h
+              short_window: 5m
+              link: "https://github.com/openshift/ops-sop/blob/master/v4/troubleshoot/clusteroperators/monitoring.md"
+            exp_annotations: &uwm_annotations
+              message: "High error budget burn for User Workload Monitoring (current value: 1)"
+      # "for: 15m" of the critical rule has not passed yet.
+      - eval_time: 14m
+        alertname: UserWorkloadMonitoringErrorBudgetBurn
+        exp_alerts:
+          - exp_labels: *uwm_warning_labels
+            exp_annotations: *uwm_annotations
+      - eval_time: 16m
+        alertname: UserWorkloadMonitoringErrorBudgetBurn
+        exp_alerts:
+          - exp_labels: *uwm_warning_labels
+            exp_annotations: *uwm_annotations
+          - exp_labels:
+              severity: critical
+              namespace: openshift-monitoring
+              long_window: 6h
+              short_window: 30m
+              send_managed_notification: "true"
+              managed_notifcation_template: "UWMDeploymentErrorBudgetBurn"
+            exp_annotations: *uwm_annotations
+
+  - name: a non UserWorkload reason does not fire the user workload alert
+    interval: 1m
+    input_series:
+      - series: 'cluster_operator_up{name="monitoring",reason="MonitoringDegraded"}'
+        values: '0x120'
+    alert_rule_test:
+      - eval_time: 20m
+        alertname: UserWorkloadMonitoringErrorBudgetBurn
+        exp_alerts: []
+
+  - name: user workload monitoring is up does not fire
+    interval: 1m
+    input_series:
+      - series: 'cluster_operator_up{name="monitoring",reason="UserWorkloadMonitoringDegraded"}'
+        values: '1x120'
+    alert_rule_test:
+      - eval_time: 20m
+        alertname: UserWorkloadMonitoringErrorBudgetBurn
+        exp_alerts: []

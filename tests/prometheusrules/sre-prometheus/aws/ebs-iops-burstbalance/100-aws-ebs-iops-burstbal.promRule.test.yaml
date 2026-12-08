@@ -1,0 +1,68 @@
+# The rules average ebs_iops_credits over all volumes, so the alerts have no
+# labels from the series.
+rule_files:
+  - deploy/sre-prometheus/aws/ebs-iops-burstbalance/100-aws-ebs-iops-burstbal.promRule.yaml
+
+evaluation_interval: 1m
+
+tests:
+  - name: average balance below 40 fires the warning only
+    interval: 1m
+    input_series:
+      - series: 'ebs_iops_credits{volume_id="vol-0abc"}'
+        values: '30x80'
+      - series: 'ebs_iops_credits{volume_id="vol-0def"}'
+        values: '30x80'
+    alert_rule_test:
+      - eval_time: 59m
+        alertname: EbsVolumeBurstBalanceLT40PctSRE
+        exp_alerts: []
+      - eval_time: 61m
+        alertname: EbsVolumeBurstBalanceLT40PctSRE
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              namespace: openshift-monitoring
+      - eval_time: 61m
+        alertname: EbsVolumeBurstBalanceLT20PctSRE
+        exp_alerts: []
+
+  - name: average balance below 20 fires both
+    interval: 1m
+    input_series:
+      - series: 'ebs_iops_credits{volume_id="vol-0abc"}'
+        values: '10x80'
+      - series: 'ebs_iops_credits{volume_id="vol-0def"}'
+        values: '10x80'
+    alert_rule_test:
+      - eval_time: 59m
+        alertname: EbsVolumeBurstBalanceLT20PctSRE
+        exp_alerts: []
+      - eval_time: 61m
+        alertname: EbsVolumeBurstBalanceLT20PctSRE
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              namespace: openshift-monitoring
+      - eval_time: 61m
+        alertname: EbsVolumeBurstBalanceLT40PctSRE
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              namespace: openshift-monitoring
+
+  - name: healthy balance does not fire
+    interval: 1m
+    input_series:
+      - series: 'ebs_iops_credits{volume_id="vol-0abc"}'
+        values: '90x80'
+      - series: 'ebs_iops_credits{volume_id="vol-0def"}'
+        values: '10x80'
+    alert_rule_test:
+      # The average is 50, above both thresholds.
+      - eval_time: 70m
+        alertname: EbsVolumeBurstBalanceLT40PctSRE
+        exp_alerts: []
+      - eval_time: 70m
+        alertname: EbsVolumeBurstBalanceLT20PctSRE
+        exp_alerts: []

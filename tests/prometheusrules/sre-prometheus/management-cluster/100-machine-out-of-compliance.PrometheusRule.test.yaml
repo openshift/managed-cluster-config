@@ -1,0 +1,45 @@
+# promtool starts the clock at 0, so a machine created at timestamp 0 is 28
+# days old after 672h. The test runs about 674h with 5m samples, because a
+# sample is only visible for the 5m lookback window.
+rule_files:
+  - deploy/sre-prometheus/management-cluster/100-machine-out-of-compliance.PrometheusRule.yaml
+
+evaluation_interval: 5m
+
+tests:
+  - name: machine older than 28 days
+    interval: 5m
+    input_series:
+      - series: 'mapi_machine_created_timestamp_seconds{name="mc-worker-0",namespace="openshift-machine-api",node="ip-10-0-1-1.ec2.internal"}'
+        values: '0x8200'
+    alert_rule_test:
+      # Age is exactly 28 days at 672h, which is not above the threshold.
+      - eval_time: 672h
+        alertname: MachineOutOfComplianceSRE
+        exp_alerts: []
+      # Condition is true from 672h5m; "for: 60m" is not over at 673h.
+      - eval_time: 673h
+        alertname: MachineOutOfComplianceSRE
+        exp_alerts: []
+      - eval_time: 673h10m
+        alertname: MachineOutOfComplianceSRE
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              namespace: openshift-machine-api
+              node: ip-10-0-1-1.ec2.internal
+              name: mc-worker-0
+              link: https://github.com/openshift/ops-sop/blob/master/v4/alerts/hypershift/MachineOutOfCompliance.md
+            exp_annotations:
+              message: A machine on a management cluster is older than 28 days.
+
+  - name: young machine does not fire
+    interval: 5m
+    input_series:
+      # The creation time moves with the clock, so the age stays at 0.
+      - series: 'mapi_machine_created_timestamp_seconds{name="mc-worker-1",namespace="openshift-machine-api",node="ip-10-0-1-2.ec2.internal"}'
+        values: '0+300x8200'
+    alert_rule_test:
+      - eval_time: 674h
+        alertname: MachineOutOfComplianceSRE
+        exp_alerts: []
