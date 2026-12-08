@@ -1,0 +1,62 @@
+rule_files:
+  - deploy/sre-prometheus/ocm-agent/obo-monitoring/100-oidc-missing.PrometheusRule.yaml
+
+evaluation_interval: 1m
+
+tests:
+  - name: invalid aws creds on a rolled out cluster for 4m
+    interval: 1m
+    input_series:
+      - series: 'hypershift_cluster_invalid_aws_creds{exported_namespace="ocm-prod-abc",_id="abc",job="hypershift"}'
+        values: '1x30'
+    alert_rule_test:
+      - eval_time: 3m
+        alertname: OIDCMissingFleetNotification
+        exp_alerts: []
+      - eval_time: 5m
+        alertname: OIDCMissingFleetNotification
+        exp_alerts:
+          - exp_labels:
+              exported_namespace: ocm-prod-abc
+              _id: abc
+              severity: warning
+              send_managed_notification: "true"
+              managed_notification_template: oidc-deleted-notification
+              silencing_wrapper: none
+            exp_annotations:
+              description: Customer cloud environment is unreachable from the management cluster due to invalid aws credentials
+              summary: Cluster has invalid AWS credentials
+
+  - name: cluster still waiting for initial availability does not fire
+    interval: 1m
+    input_series:
+      - series: 'hypershift_cluster_invalid_aws_creds{exported_namespace="ocm-prod-abc",_id="abc",job="hypershift"}'
+        values: '1x30'
+      - series: 'hypershift_cluster_waiting_initial_availability_duration_seconds{exported_namespace="ocm-prod-abc",_id="abc",job="hypershift"}'
+        values: '120x30'
+    alert_rule_test:
+      - eval_time: 10m
+        alertname: OIDCMissingFleetNotification
+        exp_alerts: []
+
+  - name: cluster being deleted does not fire
+    interval: 1m
+    input_series:
+      - series: 'hypershift_cluster_invalid_aws_creds{exported_namespace="ocm-prod-abc",_id="abc",job="hypershift"}'
+        values: '1x30'
+      - series: 'hypershift_cluster_deleting_duration_seconds{exported_namespace="ocm-prod-abc",_id="abc",job="hypershift"}'
+        values: '60x30'
+    alert_rule_test:
+      - eval_time: 10m
+        alertname: OIDCMissingFleetNotification
+        exp_alerts: []
+
+  - name: valid aws creds does not fire
+    interval: 1m
+    input_series:
+      - series: 'hypershift_cluster_invalid_aws_creds{exported_namespace="ocm-prod-abc",_id="abc",job="hypershift"}'
+        values: '0x30'
+    alert_rule_test:
+      - eval_time: 10m
+        alertname: OIDCMissingFleetNotification
+        exp_alerts: []

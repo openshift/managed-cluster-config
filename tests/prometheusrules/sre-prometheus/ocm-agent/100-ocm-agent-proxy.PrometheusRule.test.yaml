@@ -1,0 +1,162 @@
+rule_files:
+  - deploy/sre-prometheus/ocm-agent/100-ocm-agent-proxy.PrometheusRule.yaml
+
+evaluation_interval: 1m
+
+# promtool time starts at 0, so the CA expiry timestamps below are seconds
+# after the start of the test.
+tests:
+  # Expiry is 10 days (864000s) away at 11m, which is inside the 30 day window.
+  - name: CA expires within 30 days for longer than 10m
+    interval: 1m
+    input_series:
+      - series: 'cluster_proxy_ca_expiry_timestamp{name="osd_exporter",job="osd-exporter"}'
+        values: '864660x30'
+    alert_rule_test:
+      - eval_time: 9m
+        alertname: AdditionalTrustBundleCAExpiringNotificationSRE
+        exp_alerts: []
+      - eval_time: 11m
+        alertname: AdditionalTrustBundleCAExpiringNotificationSRE
+        exp_alerts:
+          - exp_labels:
+              severity: Info
+              namespace: openshift-monitoring
+              managed_notification_template: AdditionalTrustBundleCAExpiring
+              send_managed_notification: "true"
+              name: osd_exporter
+              job: osd-exporter
+            exp_annotations:
+              message: "Additional Trust Bundle CA certificate will expire in 10d 0h 0m 0s. Ensure new certificate is provided prior to expiration to avoid cluster degradation and/or unavailability"
+      # The CA is not expired, so the expired alert stays silent.
+      - eval_time: 11m
+        alertname: AdditionalTrustBundleCAExpiredNotificationSRE
+        exp_alerts: []
+
+  - name: CA expires in more than 30 days does not fire
+    interval: 1m
+    input_series:
+      - series: 'cluster_proxy_ca_expiry_timestamp{name="osd_exporter",job="osd-exporter"}'
+        values: '3000000x30'
+    alert_rule_test:
+      - eval_time: 15m
+        alertname: AdditionalTrustBundleCAExpiringNotificationSRE
+        exp_alerts: []
+
+  - name: CA expiry metric from another exporter does not fire
+    interval: 1m
+    input_series:
+      - series: 'cluster_proxy_ca_expiry_timestamp{name="other",job="osd-exporter"}'
+        values: '864660x30'
+    alert_rule_test:
+      - eval_time: 15m
+        alertname: AdditionalTrustBundleCAExpiringNotificationSRE
+        exp_alerts: []
+
+  - name: CA already expired for longer than 10m
+    interval: 1m
+    input_series:
+      - series: 'cluster_proxy_ca_expiry_timestamp{name="osd_exporter",job="osd-exporter"}'
+        values: '0x30'
+    alert_rule_test:
+      - eval_time: 9m
+        alertname: AdditionalTrustBundleCAExpiredNotificationSRE
+        exp_alerts: []
+      - eval_time: 11m
+        alertname: AdditionalTrustBundleCAExpiredNotificationSRE
+        exp_alerts:
+          - exp_labels:
+              severity: Info
+              namespace: openshift-monitoring
+              managed_notification_template: AdditionalTrustBundleCAExpired
+              send_managed_notification: "true"
+              name: osd_exporter
+              job: osd-exporter
+            exp_annotations:
+              message: "Additional Trust Bundle CA certificate will expire in -11m 0s. Ensure new certificate is provided prior to expiration to avoid cluster degradation and/or unavailability"
+      # The expiring alert needs a positive time to expiry.
+      - eval_time: 11m
+        alertname: AdditionalTrustBundleCAExpiringNotificationSRE
+        exp_alerts: []
+
+  - name: CA expiring in the future does not trigger the expired alert
+    interval: 1m
+    input_series:
+      - series: 'cluster_proxy_ca_expiry_timestamp{name="osd_exporter",job="osd-exporter"}'
+        values: '864660x30'
+    alert_rule_test:
+      - eval_time: 15m
+        alertname: AdditionalTrustBundleCAExpiredNotificationSRE
+        exp_alerts: []
+
+  - name: network operator degraded because of trust bundle validation failure
+    interval: 1m
+    input_series:
+      - series: 'cluster_operator_conditions{job="cluster-version-operator",name="network",condition="Degraded",reason="TrustBundleValidationFailure"}'
+        values: '1x30'
+    alert_rule_test:
+      - eval_time: 4m
+        alertname: AdditionalTrustBundleCAInvalidNotificationSRE
+        exp_alerts: []
+      - eval_time: 6m
+        alertname: AdditionalTrustBundleCAInvalidNotificationSRE
+        exp_alerts:
+          - exp_labels:
+              severity: Info
+              namespace: openshift-monitoring
+              managed_notification_template: AdditionalTrustBundleCAInvalid
+              send_managed_notification: "true"
+              job: cluster-version-operator
+              name: network
+              condition: Degraded
+              reason: TrustBundleValidationFailure
+            exp_annotations:
+              message: "Cluster proxy CA has failed validation. Ensure the CA is PEM-encoded X.509."
+
+  - name: trust bundle alert ignores other reasons and a zero value
+    interval: 1m
+    input_series:
+      - series: 'cluster_operator_conditions{job="cluster-version-operator",name="network",condition="Degraded",reason="InvalidProxyConfig"}'
+        values: '1x30'
+      - series: 'cluster_operator_conditions{job="cluster-version-operator",name="network",condition="Degraded",reason="TrustBundleValidationFailure"}'
+        values: '0x30'
+    alert_rule_test:
+      - eval_time: 10m
+        alertname: AdditionalTrustBundleCAInvalidNotificationSRE
+        exp_alerts: []
+
+  - name: network operator degraded because of invalid proxy config
+    interval: 1m
+    input_series:
+      - series: 'cluster_operator_conditions{job="cluster-version-operator",name="network",condition="Degraded",reason="InvalidProxyConfig"}'
+        values: '1x30'
+    alert_rule_test:
+      - eval_time: 9m
+        alertname: ClusterProxyNetworkDegradedNotificationSRE
+        exp_alerts: []
+      - eval_time: 11m
+        alertname: ClusterProxyNetworkDegradedNotificationSRE
+        exp_alerts:
+          - exp_labels:
+              severity: Info
+              namespace: openshift-monitoring
+              managed_notification_template: ClusterProxyNetworkDegraded
+              send_managed_notification: "true"
+              job: cluster-version-operator
+              name: network
+              condition: Degraded
+              reason: InvalidProxyConfig
+            exp_annotations:
+              message: "Cluster proxy is failing network readiness endpoint checks and may be misconfigured or not running."
+
+  - name: proxy degraded alert ignores other reasons and other operators
+    interval: 1m
+    input_series:
+      - series: 'cluster_operator_conditions{job="cluster-version-operator",name="network",condition="Degraded",reason="TrustBundleValidationFailure"}'
+        values: '1x30'
+      - series: 'cluster_operator_conditions{job="cluster-version-operator",name="dns",condition="Degraded",reason="InvalidProxyConfig"}'
+        values: '1x30'
+    alert_rule_test:
+      - eval_time: 15m
+        alertname: ClusterProxyNetworkDegradedNotificationSRE
+        exp_alerts: []

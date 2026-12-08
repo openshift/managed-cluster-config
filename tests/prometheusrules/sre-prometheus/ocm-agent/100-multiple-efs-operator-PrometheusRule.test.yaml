@@ -1,0 +1,47 @@
+rule_files:
+  - deploy/sre-prometheus/ocm-agent/100-multiple-efs-operator-PrometheusRule.yaml
+
+evaluation_interval: 1m
+
+tests:
+  # The rule has no "for", so there is no pending case.
+  - name: both EFS CSI driver versions installed
+    interval: 1m
+    input_series:
+      - series: 'kube_pod_info{namespace="openshift-operators",pod="efs-csi-node-abcde",job="kube-state-metrics"}'
+        values: '1x10'
+      - series: 'kube_pod_info{namespace="openshift-cluster-csi-drivers",pod="aws-efs-csi-driver-operator-5f6d7",job="kube-state-metrics"}'
+        values: '1x10'
+    alert_rule_test:
+      - eval_time: 2m
+        alertname: MultipleVersionsOfEFSCSIDriverInstalled
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              namespace: openshift-monitoring
+              send_managed_notification: "true"
+              managed_notification_template: MultipleEFSCSIDrivers
+              source: https://issues.redhat.com/browse/OSD-16223
+              link: https://github.com/openshift/ops-sop/blob/master/v4/alerts/MultipleVersionsOfEFSCSIDriverInstalled.md
+            exp_annotations:
+              message: Multiple versions of EFS CSI Driver installed
+
+  - name: only the operator-managed driver installed does not fire
+    interval: 1m
+    input_series:
+      - series: 'kube_pod_info{namespace="openshift-cluster-csi-drivers",pod="aws-efs-csi-driver-operator-5f6d7",job="kube-state-metrics"}'
+        values: '1x10'
+    alert_rule_test:
+      - eval_time: 2m
+        alertname: MultipleVersionsOfEFSCSIDriverInstalled
+        exp_alerts: []
+
+  - name: only the OLM-installed driver installed does not fire
+    interval: 1m
+    input_series:
+      - series: 'kube_pod_info{namespace="openshift-operators",pod="efs-csi-node-abcde",job="kube-state-metrics"}'
+        values: '1x10'
+    alert_rule_test:
+      - eval_time: 2m
+        alertname: MultipleVersionsOfEFSCSIDriverInstalled
+        exp_alerts: []

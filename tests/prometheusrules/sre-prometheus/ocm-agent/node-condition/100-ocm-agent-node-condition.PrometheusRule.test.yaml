@@ -1,0 +1,334 @@
+rule_files:
+  - deploy/sre-prometheus/ocm-agent/node-condition/100-ocm-agent-node-condition.PrometheusRule.yaml
+
+evaluation_interval: 1m
+
+# The alerts read sre:node:condition, recorded in another group of the same file.
+group_eval_order:
+  - sre-node-condition-managed-notification-alerts.record
+  - sre-node-condition-managed-notification-alerts.alert
+  - sre-node-condition-managed-notification-alerts.worker-auto-replaced
+
+tests:
+  - name: DiskPressure on a worker node for 20m
+    interval: 1m
+    input_series:
+      - series: 'cluster:cpu_core_node_labels{node="worker-1",label_node_role_kubernetes_io="worker"}'
+        values: '1x60'
+      - series: 'mapi_machine_created_timestamp_seconds{name="mycluster-worker-us-east-1a-abcde",node="worker-1",namespace="openshift-machine-api"}'
+        values: '1700000000x60'
+      - series: 'kube_node_status_condition{node="worker-1",condition="DiskPressure",status="true"}'
+        values: '1x60'
+    alert_rule_test:
+      - eval_time: 19m
+        alertname: NodeConditionDiskPressureNotificationSRE
+        exp_alerts: []
+      - eval_time: 21m
+        alertname: NodeConditionDiskPressureNotificationSRE
+        exp_alerts:
+          - exp_labels:
+              severity: info
+              namespace: openshift-node
+              send_managed_notification: "true"
+              managed_notification_template: NodeConditionNotification
+              machineset: mycluster-worker-us-east-1a
+              condition: DiskPressure
+              status: "true"
+            exp_annotations:
+              condition: DiskPressure
+              explanation: " Consider moving application storage off the worker node and into persistent volumes."
+              documentation: "https://access.redhat.com/documentation/en-us/red_hat_openshift_service_on_aws/4/html/storage/configuring-persistent-storage"
+
+  - name: DiskPressure is ignored on infra nodes and when status is false
+    interval: 1m
+    input_series:
+      - series: 'cluster:cpu_core_node_labels{node="infra-1",label_node_role_kubernetes_io="infra",label_node_role_kubernetes_io_infra="true"}'
+        values: '1x60'
+      - series: 'mapi_machine_created_timestamp_seconds{name="mycluster-infra-us-east-1a-abcde",node="infra-1",namespace="openshift-machine-api"}'
+        values: '1700000000x60'
+      - series: 'kube_node_status_condition{node="infra-1",condition="DiskPressure",status="true"}'
+        values: '1x60'
+      - series: 'cluster:cpu_core_node_labels{node="worker-1",label_node_role_kubernetes_io="worker"}'
+        values: '1x60'
+      - series: 'mapi_machine_created_timestamp_seconds{name="mycluster-worker-us-east-1a-abcde",node="worker-1",namespace="openshift-machine-api"}'
+        values: '1700000000x60'
+      - series: 'kube_node_status_condition{node="worker-1",condition="DiskPressure",status="false"}'
+        values: '1x60'
+    alert_rule_test:
+      - eval_time: 30m
+        alertname: NodeConditionDiskPressureNotificationSRE
+        exp_alerts: []
+
+  - name: MemoryPressure on a worker node for 20m
+    interval: 1m
+    input_series:
+      - series: 'cluster:cpu_core_node_labels{node="worker-1",label_node_role_kubernetes_io="worker"}'
+        values: '1x60'
+      - series: 'mapi_machine_created_timestamp_seconds{name="mycluster-worker-us-east-1a-abcde",node="worker-1",namespace="openshift-machine-api"}'
+        values: '1700000000x60'
+      - series: 'kube_node_status_condition{node="worker-1",condition="MemoryPressure",status="true"}'
+        values: '1x60'
+    alert_rule_test:
+      - eval_time: 19m
+        alertname: NodeConditionMemoryPressureNotificationSRE
+        exp_alerts: []
+      - eval_time: 21m
+        alertname: NodeConditionMemoryPressureNotificationSRE
+        exp_alerts:
+          - exp_labels:
+              severity: info
+              namespace: openshift-node
+              send_managed_notification: "true"
+              managed_notification_template: NodeConditionNotification
+              machineset: mycluster-worker-us-east-1a
+              condition: MemoryPressure
+              status: "true"
+            exp_annotations:
+              condition: MemoryPressure
+              explanation: ""
+              documentation: "https://access.redhat.com/documentation/en-us/red_hat_openshift_service_on_aws/4/html/cluster_administration/manage-nodes-using-machine-pools#nodes-cluster-resource-configure"
+
+  - name: MemoryPressure is ignored on infra nodes and when status is false
+    interval: 1m
+    input_series:
+      - series: 'cluster:cpu_core_node_labels{node="infra-1",label_node_role_kubernetes_io="infra",label_node_role_kubernetes_io_infra="true"}'
+        values: '1x60'
+      - series: 'mapi_machine_created_timestamp_seconds{name="mycluster-infra-us-east-1a-abcde",node="infra-1",namespace="openshift-machine-api"}'
+        values: '1700000000x60'
+      - series: 'kube_node_status_condition{node="infra-1",condition="MemoryPressure",status="true"}'
+        values: '1x60'
+      - series: 'cluster:cpu_core_node_labels{node="worker-1",label_node_role_kubernetes_io="worker"}'
+        values: '1x60'
+      - series: 'mapi_machine_created_timestamp_seconds{name="mycluster-worker-us-east-1a-abcde",node="worker-1",namespace="openshift-machine-api"}'
+        values: '1700000000x60'
+      - series: 'kube_node_status_condition{node="worker-1",condition="MemoryPressure",status="false"}'
+        values: '1x60'
+    alert_rule_test:
+      - eval_time: 30m
+        alertname: NodeConditionMemoryPressureNotificationSRE
+        exp_alerts: []
+
+  - name: PIDPressure on a worker node for 20m
+    interval: 1m
+    input_series:
+      - series: 'cluster:cpu_core_node_labels{node="worker-1",label_node_role_kubernetes_io="worker"}'
+        values: '1x60'
+      - series: 'mapi_machine_created_timestamp_seconds{name="mycluster-worker-us-east-1a-abcde",node="worker-1",namespace="openshift-machine-api"}'
+        values: '1700000000x60'
+      - series: 'kube_node_status_condition{node="worker-1",condition="PIDPressure",status="true"}'
+        values: '1x60'
+    alert_rule_test:
+      - eval_time: 19m
+        alertname: NodeConditionPIDPressureNotificationSRE
+        exp_alerts: []
+      - eval_time: 21m
+        alertname: NodeConditionPIDPressureNotificationSRE
+        exp_alerts:
+          - exp_labels:
+              severity: info
+              namespace: openshift-node
+              send_managed_notification: "true"
+              managed_notification_template: NodeConditionNotification
+              machineset: mycluster-worker-us-east-1a
+              condition: PIDPressure
+              status: "true"
+            exp_annotations:
+              condition: PIDPressure
+              explanation: " This means that more than the maximum allowed number of process identifiers are consumed on one or more worker nodes. This is likely to create instability in the node, as required system services may not be able to create new processes."
+              documentation: "https://access.redhat.com/articles/7033551"
+
+  - name: PIDPressure is ignored on infra nodes and when status is false
+    interval: 1m
+    input_series:
+      - series: 'cluster:cpu_core_node_labels{node="infra-1",label_node_role_kubernetes_io="infra",label_node_role_kubernetes_io_infra="true"}'
+        values: '1x60'
+      - series: 'mapi_machine_created_timestamp_seconds{name="mycluster-infra-us-east-1a-abcde",node="infra-1",namespace="openshift-machine-api"}'
+        values: '1700000000x60'
+      - series: 'kube_node_status_condition{node="infra-1",condition="PIDPressure",status="true"}'
+        values: '1x60'
+      - series: 'cluster:cpu_core_node_labels{node="worker-1",label_node_role_kubernetes_io="worker"}'
+        values: '1x60'
+      - series: 'mapi_machine_created_timestamp_seconds{name="mycluster-worker-us-east-1a-abcde",node="worker-1",namespace="openshift-machine-api"}'
+        values: '1700000000x60'
+      - series: 'kube_node_status_condition{node="worker-1",condition="PIDPressure",status="false"}'
+        values: '1x60'
+    alert_rule_test:
+      - eval_time: 30m
+        alertname: NodeConditionPIDPressureNotificationSRE
+        exp_alerts: []
+
+  - name: NetworkUnavailable on a worker node for 10m
+    interval: 1m
+    input_series:
+      - series: 'cluster:cpu_core_node_labels{node="worker-1",label_node_role_kubernetes_io="worker"}'
+        values: '1x60'
+      - series: 'mapi_machine_created_timestamp_seconds{name="mycluster-worker-us-east-1a-abcde",node="worker-1",namespace="openshift-machine-api"}'
+        values: '1700000000x60'
+      - series: 'kube_node_status_condition{node="worker-1",condition="NetworkUnavailable",status="true"}'
+        values: '1x60'
+    alert_rule_test:
+      - eval_time: 9m
+        alertname: NodeConditionNetworkUnavailableNotificationSRE
+        exp_alerts: []
+      - eval_time: 11m
+        alertname: NodeConditionNetworkUnavailableNotificationSRE
+        exp_alerts:
+          - exp_labels:
+              severity: info
+              namespace: openshift-node
+              send_managed_notification: "true"
+              managed_notification_template: NodeConditionNotification
+              machineset: mycluster-worker-us-east-1a
+              condition: NetworkUnavailable
+              status: "true"
+            exp_annotations:
+              condition: NetworkUnavailable
+              explanation: " Red Hat SRE will be alerted and triage issues. If action is required, a proactive case will be opened by Red Hat."
+              documentation: "https://docs.openshift.com/rosa/rosa_planning/rosa-cloud-expert-prereq-checklist.html#networking-prerequisites"
+
+  - name: NetworkUnavailable is ignored on infra nodes and when status is false
+    interval: 1m
+    input_series:
+      - series: 'cluster:cpu_core_node_labels{node="infra-1",label_node_role_kubernetes_io="infra",label_node_role_kubernetes_io_infra="true"}'
+        values: '1x60'
+      - series: 'mapi_machine_created_timestamp_seconds{name="mycluster-infra-us-east-1a-abcde",node="infra-1",namespace="openshift-machine-api"}'
+        values: '1700000000x60'
+      - series: 'kube_node_status_condition{node="infra-1",condition="NetworkUnavailable",status="true"}'
+        values: '1x60'
+      - series: 'cluster:cpu_core_node_labels{node="worker-1",label_node_role_kubernetes_io="worker"}'
+        values: '1x60'
+      - series: 'mapi_machine_created_timestamp_seconds{name="mycluster-worker-us-east-1a-abcde",node="worker-1",namespace="openshift-machine-api"}'
+        values: '1700000000x60'
+      - series: 'kube_node_status_condition{node="worker-1",condition="NetworkUnavailable",status="false"}'
+        values: '1x60'
+    alert_rule_test:
+      - eval_time: 20m
+        alertname: NodeConditionNetworkUnavailableNotificationSRE
+        exp_alerts: []
+
+  # A worker node is NotReady, the MachineHealthCheck remediation counter goes
+  # from 0 to 1 at 11m, and no upgrade is running.
+  - name: worker node auto replaced
+    interval: 1m
+    input_series:
+      - series: 'mapi_machinehealthcheck_remediation_success_total{namespace="openshift-machine-api",name="srep-worker-healthcheck"}'
+        values: '0x10 1x30'
+      - series: 'kube_node_status_condition{node="worker-1",condition="Ready",status="false"}'
+        values: '1x40'
+      - series: 'cluster:cpu_core_node_labels{node="worker-1",label_node_role_kubernetes_io="worker"}'
+        values: '1x40'
+      - series: 'cluster_version{type="current"}'
+        values: '1x40'
+      - series: 'cluster_version{type="completed"}'
+        values: '0x40'
+    alert_rule_test:
+      - eval_time: 9m
+        alertname: WorkerNodeAutoReplacedNotificationSRE
+        exp_alerts: []
+      - eval_time: 12m
+        alertname: WorkerNodeAutoReplacedNotificationSRE
+        exp_alerts:
+          - exp_labels:
+              severity: info
+              namespace: openshift-machine-api
+              send_managed_notification: "true"
+              managed_notification_template: WorkerNodeAutoReplaced
+              name: srep-worker-healthcheck
+            exp_annotations:
+              summary: "Worker node automatically replaced by MachineHealthCheck"
+              description: "MachineHealthCheck srep-worker-healthcheck replaced at least one NotReady worker node outside of an upgrade or spot interruption; the customer is notified via service log."
+      # The counter has not changed in the last 5m, so the replacement is old.
+      - eval_time: 20m
+        alertname: WorkerNodeAutoReplacedNotificationSRE
+        exp_alerts: []
+
+  - name: auto replacement is suppressed during an upgrade
+    interval: 1m
+    input_series:
+      - series: 'mapi_machinehealthcheck_remediation_success_total{namespace="openshift-machine-api",name="srep-worker-healthcheck"}'
+        values: '0x10 1x30'
+      - series: 'kube_node_status_condition{node="worker-1",condition="Ready",status="false"}'
+        values: '1x40'
+      - series: 'cluster:cpu_core_node_labels{node="worker-1",label_node_role_kubernetes_io="worker"}'
+        values: '1x40'
+      - series: 'cluster_version{type="current"}'
+        values: '1x40'
+      - series: 'cluster_operator_conditions{name="version",condition="Progressing"}'
+        values: '1x40'
+    alert_rule_test:
+      - eval_time: 12m
+        alertname: WorkerNodeAutoReplacedNotificationSRE
+        exp_alerts: []
+
+  - name: auto replacement is suppressed when the cluster is updating
+    interval: 1m
+    input_series:
+      - series: 'mapi_machinehealthcheck_remediation_success_total{namespace="openshift-machine-api",name="srep-worker-healthcheck"}'
+        values: '0x10 1x30'
+      - series: 'kube_node_status_condition{node="worker-1",condition="Ready",status="false"}'
+        values: '1x40'
+      - series: 'cluster:cpu_core_node_labels{node="worker-1",label_node_role_kubernetes_io="worker"}'
+        values: '1x40'
+      - series: 'cluster_version{type="current"}'
+        values: '1x40'
+      - series: 'cluster_version{type="updating"}'
+        values: '1x40'
+    alert_rule_test:
+      - eval_time: 12m
+        alertname: WorkerNodeAutoReplacedNotificationSRE
+        exp_alerts: []
+
+  - name: auto replacement is suppressed within 10m of an upgrade completing
+    interval: 1m
+    input_series:
+      - series: 'mapi_machinehealthcheck_remediation_success_total{namespace="openshift-machine-api",name="srep-worker-healthcheck"}'
+        values: '0x10 1x30'
+      - series: 'kube_node_status_condition{node="worker-1",condition="Ready",status="false"}'
+        values: '1x40'
+      - series: 'cluster:cpu_core_node_labels{node="worker-1",label_node_role_kubernetes_io="worker"}'
+        values: '1x40'
+      - series: 'cluster_version{type="current"}'
+        values: '1x40'
+      # Completed at 8m, so 4m before the evaluation.
+      - series: 'cluster_version{type="completed"}'
+        values: '480x40'
+    alert_rule_test:
+      - eval_time: 12m
+        alertname: WorkerNodeAutoReplacedNotificationSRE
+        exp_alerts: []
+
+  - name: auto replacement needs a NotReady worker node
+    interval: 1m
+    input_series:
+      - series: 'mapi_machinehealthcheck_remediation_success_total{namespace="openshift-machine-api",name="srep-worker-healthcheck"}'
+        values: '0x10 1x30'
+      - series: 'kube_node_status_condition{node="worker-1",condition="Ready",status="true"}'
+        values: '1x40'
+      - series: 'kube_node_status_condition{node="infra-1",condition="Ready",status="false"}'
+        values: '1x40'
+      - series: 'cluster:cpu_core_node_labels{node="worker-1",label_node_role_kubernetes_io="worker"}'
+        values: '1x40'
+      - series: 'cluster:cpu_core_node_labels{node="infra-1",label_node_role_kubernetes_io_infra="true"}'
+        values: '1x40'
+      - series: 'cluster_version{type="current"}'
+        values: '1x40'
+    alert_rule_test:
+      - eval_time: 12m
+        alertname: WorkerNodeAutoReplacedNotificationSRE
+        exp_alerts: []
+
+  - name: auto replacement ignores a different MachineHealthCheck
+    interval: 1m
+    input_series:
+      - series: 'mapi_machinehealthcheck_remediation_success_total{namespace="openshift-machine-api",name="other-healthcheck"}'
+        values: '0x10 1x30'
+      - series: 'kube_node_status_condition{node="worker-1",condition="Ready",status="false"}'
+        values: '1x40'
+      - series: 'cluster:cpu_core_node_labels{node="worker-1",label_node_role_kubernetes_io="worker"}'
+        values: '1x40'
+      - series: 'cluster_version{type="current"}'
+        values: '1x40'
+    alert_rule_test:
+      - eval_time: 12m
+        alertname: WorkerNodeAutoReplacedNotificationSRE
+        exp_alerts: []

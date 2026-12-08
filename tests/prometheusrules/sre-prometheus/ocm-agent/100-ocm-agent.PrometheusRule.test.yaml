@@ -1,0 +1,479 @@
+rule_files:
+  - deploy/sre-prometheus/ocm-agent/100-ocm-agent.PrometheusRule.yaml
+
+evaluation_interval: 1m
+
+tests:
+  - name: KubePersistentVolumeFillingUpSRE
+    interval: 1m
+    input_series:
+      - series: 'ALERTS{alertname="KubePersistentVolumeFillingUp",alertstate="firing",namespace="openshift-user-workload-monitoring",persistentvolumeclaim="prometheus-data",severity="warning"}'
+        values: '1x60'
+      # Other namespace
+      - series: 'ALERTS{alertname="KubePersistentVolumeFillingUp",alertstate="firing",namespace="customer-ns",persistentvolumeclaim="data",severity="warning"}'
+        values: '1x60'
+      # Still pending
+      - series: 'ALERTS{alertname="KubePersistentVolumeFillingUp",alertstate="pending",namespace="openshift-user-workload-monitoring",persistentvolumeclaim="other",severity="warning"}'
+        values: '1x60'
+    alert_rule_test:
+      - eval_time: 29m
+        alertname: KubePersistentVolumeFillingUpSRE
+        exp_alerts: []
+      - eval_time: 31m
+        alertname: KubePersistentVolumeFillingUpSRE
+        exp_alerts:
+          - exp_labels:
+              severity: Info
+              namespace: openshift-user-workload-monitoring
+              persistentvolumeclaim: prometheus-data
+              send_managed_notification: "true"
+              managed_notification_template: KubePersistentVolumeFillingUp
+
+  - name: KubePersistentVolumeFillingUpSRE does not fire outside the user workload namespace
+    interval: 1m
+    input_series:
+      - series: 'ALERTS{alertname="KubePersistentVolumeFillingUp",alertstate="firing",namespace="customer-ns",persistentvolumeclaim="data",severity="warning"}'
+        values: '1x60'
+    alert_rule_test:
+      - eval_time: 45m
+        alertname: KubePersistentVolumeFillingUpSRE
+        exp_alerts: []
+
+  - name: LoggingVolumeFillingUpNotificationSRE
+    interval: 1m
+    input_series:
+      - series: 'ALERTS{alertname="KubePersistentVolumeFillingUp",alertstate="firing",namespace="openshift-logging",persistentvolumeclaim="storage-0",severity="warning"}'
+        values: '1x60'
+    alert_rule_test:
+      - eval_time: 29m
+        alertname: LoggingVolumeFillingUpNotificationSRE
+        exp_alerts: []
+      - eval_time: 31m
+        alertname: LoggingVolumeFillingUpNotificationSRE
+        exp_alerts:
+          - exp_labels:
+              severity: Info
+              namespace: openshift-logging
+              send_managed_notification: "true"
+              managed_notification_template: LoggingVolumeFillingUp
+
+  - name: LoggingVolumeFillingUpNotificationSRE does not fire for other namespaces or states
+    interval: 1m
+    input_series:
+      - series: 'ALERTS{alertname="KubePersistentVolumeFillingUp",alertstate="firing",namespace="customer-ns",persistentvolumeclaim="data",severity="warning"}'
+        values: '1x60'
+      - series: 'ALERTS{alertname="KubePersistentVolumeFillingUp",alertstate="pending",namespace="openshift-logging",persistentvolumeclaim="storage-0",severity="warning"}'
+        values: '1x60'
+    alert_rule_test:
+      - eval_time: 45m
+        alertname: LoggingVolumeFillingUpNotificationSRE
+        exp_alerts: []
+
+  - name: MultipleDefaultStorageClassesNotificationSRE
+    interval: 1m
+    input_series:
+      - series: 'ALERTS{alertname="MultipleDefaultStorageClasses",alertstate="firing",namespace="openshift-cluster-storage-operator",severity="warning"}'
+        values: '1x60'
+    alert_rule_test:
+      - eval_time: 29m
+        alertname: MultipleDefaultStorageClassesNotificationSRE
+        exp_alerts: []
+      - eval_time: 31m
+        alertname: MultipleDefaultStorageClassesNotificationSRE
+        exp_alerts:
+          - exp_labels:
+              severity: Info
+              namespace: openshift-cluster-storage-operator
+              send_managed_notification: "true"
+              managed_notification_template: MultipleDefaultStorageClasses
+
+  - name: MultipleDefaultStorageClassesNotificationSRE does not fire for other namespaces or states
+    interval: 1m
+    input_series:
+      - series: 'ALERTS{alertname="MultipleDefaultStorageClasses",alertstate="firing",namespace="customer-ns",severity="warning"}'
+        values: '1x60'
+      - series: 'ALERTS{alertname="MultipleDefaultStorageClasses",alertstate="pending",namespace="openshift-cluster-storage-operator",severity="warning"}'
+        values: '1x60'
+    alert_rule_test:
+      - eval_time: 45m
+        alertname: MultipleDefaultStorageClassesNotificationSRE
+        exp_alerts: []
+
+  - name: NonSystemChangeValidatingWebhookConfigurationsNotificationSRE counter goes from 0 to 1
+    interval: 1m
+    input_series:
+      - series: 'splunkforwarder_audit_filter_exposed_splunk_event_total{alert="NonSystemChangeValidationWebhookConfiguration"}'
+        values: '0x9 1x30'
+    alert_rule_test:
+      - eval_time: 9m
+        alertname: NonSystemChangeValidatingWebhookConfigurationsNotificationSRE
+        exp_alerts: []
+      - eval_time: 11m
+        alertname: NonSystemChangeValidatingWebhookConfigurationsNotificationSRE
+        exp_alerts:
+          - exp_labels:
+              severity: Info
+              namespace: audit-exporter
+              send_managed_notification: "true"
+              managed_notification_template: NonSystemChangeValidationWebhookConfigurations
+      # Counter is unchanged for more than 5m after the increase.
+      - eval_time: 20m
+        alertname: NonSystemChangeValidatingWebhookConfigurationsNotificationSRE
+        exp_alerts: []
+
+  - name: NonSystemChangeValidatingWebhookConfigurationsNotificationSRE ignores other filter alerts
+    interval: 1m
+    input_series:
+      - series: 'splunkforwarder_audit_filter_exposed_splunk_event_total{alert="SomethingElse"}'
+        values: '0x9 1x30'
+    alert_rule_test:
+      - eval_time: 11m
+        alertname: NonSystemChangeValidatingWebhookConfigurationsNotificationSRE
+        exp_alerts: []
+
+  - name: WorkerNodeFileDescriptorLimitSRE
+    interval: 1m
+    input_series:
+      - series: 'node_filefd_allocated{job="node-exporter",instance="worker-1"}'
+        values: '95x30'
+      - series: 'node_filefd_maximum{job="node-exporter",instance="worker-1"}'
+        values: '100x30'
+      - series: 'kube_node_role{node="worker-1",role="worker"}'
+        values: '1x30'
+      # Below 90%
+      - series: 'node_filefd_allocated{job="node-exporter",instance="worker-2"}'
+        values: '89x30'
+      - series: 'node_filefd_maximum{job="node-exporter",instance="worker-2"}'
+        values: '100x30'
+      - series: 'kube_node_role{node="worker-2",role="worker"}'
+        values: '1x30'
+      # Over 90% on a node that has the infra role as well as worker
+      - series: 'node_filefd_allocated{job="node-exporter",instance="infra-1"}'
+        values: '95x30'
+      - series: 'node_filefd_maximum{job="node-exporter",instance="infra-1"}'
+        values: '100x30'
+      - series: 'kube_node_role{node="infra-1",role="worker"}'
+        values: '1x30'
+      - series: 'kube_node_role{node="infra-1",role="infra"}'
+        values: '1x30'
+      # Over 90% on a control plane node
+      - series: 'node_filefd_allocated{job="node-exporter",instance="master-1"}'
+        values: '95x30'
+      - series: 'node_filefd_maximum{job="node-exporter",instance="master-1"}'
+        values: '100x30'
+      - series: 'kube_node_role{node="master-1",role="control-plane"}'
+        values: '1x30'
+    alert_rule_test:
+      - eval_time: 14m
+        alertname: WorkerNodeFileDescriptorLimitSRE
+        exp_alerts: []
+      - eval_time: 16m
+        alertname: WorkerNodeFileDescriptorLimitSRE
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              namespace: openshift-monitoring
+              managed_notification_template: WorkerNodeFileDescriptorAtLimit
+              send_managed_notification: "true"
+              instance: worker-1
+            exp_annotations:
+              message: Kernel is predicted to exhaust file descriptors limit soon.
+
+  - name: CustomerWorkloadPreventingDrainSRE
+    interval: 1m
+    input_series:
+      - series: 'kube_node_spec_unschedulable{node="worker-1",job="kube-state-metrics",namespace="openshift-monitoring",service="kube-state-metrics",container="kube-rbac-proxy-main",endpoint="https-main"}'
+        values: '1x60'
+      - series: 'pods_preventing_node_drain{node="worker-1",namespace="customer-ns",pod="app-1"}'
+        values: '1x60'
+      - series: 'kube_node_role{node="worker-1",role="worker"}'
+        values: '1x60'
+      # Schedulable node
+      - series: 'kube_node_spec_unschedulable{node="worker-2",job="kube-state-metrics",namespace="openshift-monitoring",service="kube-state-metrics",container="kube-rbac-proxy-main",endpoint="https-main"}'
+        values: '0x60'
+      - series: 'pods_preventing_node_drain{node="worker-2",namespace="customer-ns",pod="app-2"}'
+        values: '1x60'
+      - series: 'kube_node_role{node="worker-2",role="worker"}'
+        values: '1x60'
+      # Infra node
+      - series: 'kube_node_spec_unschedulable{node="infra-1",job="kube-state-metrics",namespace="openshift-monitoring",service="kube-state-metrics",container="kube-rbac-proxy-main",endpoint="https-main"}'
+        values: '1x60'
+      - series: 'pods_preventing_node_drain{node="infra-1",namespace="customer-ns",pod="app-3"}'
+        values: '1x60'
+      - series: 'kube_node_role{node="infra-1",role="infra"}'
+        values: '1x60'
+    alert_rule_test:
+      - eval_time: 29m
+        alertname: CustomerWorkloadPreventingDrainSRE
+        exp_alerts: []
+      - eval_time: 31m
+        alertname: CustomerWorkloadPreventingDrainSRE
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              namespace: openshift-monitoring
+              managed_notification_template: CustomerWorkloadPreventingDrain
+              send_managed_notification: "true"
+              node: worker-1
+            exp_annotations:
+              message: A non-openshift workload is preventing a node from draining.
+
+  - name: CustomerWorkloadPreventingDrainSRE does not fire during an upgrade
+    interval: 1m
+    input_series:
+      - series: 'kube_node_spec_unschedulable{node="worker-1",job="kube-state-metrics",namespace="openshift-monitoring"}'
+        values: '1x60'
+      - series: 'pods_preventing_node_drain{node="worker-1",namespace="customer-ns",pod="app-1"}'
+        values: '1x60'
+      - series: 'kube_node_role{node="worker-1",role="worker"}'
+        values: '1x60'
+      - series: 'mapi_machine_set_status_replicas{name="mycluster-worker-upgrade",namespace="openshift-machine-api"}'
+        values: '1x60'
+    alert_rule_test:
+      - eval_time: 45m
+        alertname: CustomerWorkloadPreventingDrainSRE
+        exp_alerts: []
+
+  - name: WorkerNodeFilesystemSpaceFillingUp
+    interval: 1m
+    input_series:
+      # 9% available and falling by 0.5 per minute
+      - series: 'node_filesystem_avail_bytes{job="node-exporter",instance="worker-1",device="/dev/sda4",mountpoint="/var",fstype="xfs"}'
+        values: '90-0.5x170'
+      - series: 'node_filesystem_size_bytes{job="node-exporter",instance="worker-1",device="/dev/sda4",mountpoint="/var",fstype="xfs"}'
+        values: '1000x170'
+      - series: 'node_filesystem_readonly{job="node-exporter",instance="worker-1",device="/dev/sda4",mountpoint="/var",fstype="xfs"}'
+        values: '0x170'
+      - series: 'kube_node_role{node="worker-1",role="worker"}'
+        values: '1x170'
+      # Read only
+      - series: 'node_filesystem_avail_bytes{job="node-exporter",instance="worker-2",device="/dev/sda4",mountpoint="/var",fstype="xfs"}'
+        values: '90-0.5x170'
+      - series: 'node_filesystem_size_bytes{job="node-exporter",instance="worker-2",device="/dev/sda4",mountpoint="/var",fstype="xfs"}'
+        values: '1000x170'
+      - series: 'node_filesystem_readonly{job="node-exporter",instance="worker-2",device="/dev/sda4",mountpoint="/var",fstype="xfs"}'
+        values: '1x170'
+      - series: 'kube_node_role{node="worker-2",role="worker"}'
+        values: '1x170'
+      # Excluded mountpoint
+      - series: 'node_filesystem_avail_bytes{job="node-exporter",instance="worker-3",device="s3fs",mountpoint="/var/lib/ibmc-s3fs-1",fstype="fuse"}'
+        values: '90-0.5x170'
+      - series: 'node_filesystem_size_bytes{job="node-exporter",instance="worker-3",device="s3fs",mountpoint="/var/lib/ibmc-s3fs-1",fstype="fuse"}'
+        values: '1000x170'
+      - series: 'node_filesystem_readonly{job="node-exporter",instance="worker-3",device="s3fs",mountpoint="/var/lib/ibmc-s3fs-1",fstype="fuse"}'
+        values: '0x170'
+      - series: 'kube_node_role{node="worker-3",role="worker"}'
+        values: '1x170'
+      # Low but not falling
+      - series: 'node_filesystem_avail_bytes{job="node-exporter",instance="worker-4",device="/dev/sda4",mountpoint="/var",fstype="xfs"}'
+        values: '80x170'
+      - series: 'node_filesystem_size_bytes{job="node-exporter",instance="worker-4",device="/dev/sda4",mountpoint="/var",fstype="xfs"}'
+        values: '1000x170'
+      - series: 'node_filesystem_readonly{job="node-exporter",instance="worker-4",device="/dev/sda4",mountpoint="/var",fstype="xfs"}'
+        values: '0x170'
+      - series: 'kube_node_role{node="worker-4",role="worker"}'
+        values: '1x170'
+      # Control plane node
+      - series: 'node_filesystem_avail_bytes{job="node-exporter",instance="master-1",device="/dev/sda4",mountpoint="/var",fstype="xfs"}'
+        values: '90-0.5x170'
+      - series: 'node_filesystem_size_bytes{job="node-exporter",instance="master-1",device="/dev/sda4",mountpoint="/var",fstype="xfs"}'
+        values: '1000x170'
+      - series: 'node_filesystem_readonly{job="node-exporter",instance="master-1",device="/dev/sda4",mountpoint="/var",fstype="xfs"}'
+        values: '0x170'
+      - series: 'kube_node_role{node="master-1",role="control-plane"}'
+        values: '1x170'
+    alert_rule_test:
+      - eval_time: 60m
+        alertname: WorkerNodeFilesystemSpaceFillingUp
+        exp_alerts: []
+      - eval_time: 70m
+        alertname: WorkerNodeFilesystemSpaceFillingUp
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              namespace: openshift-monitoring
+              managed_notification_template: WorkerNodeFilesystemSpaceFillingUp
+              send_managed_notification: "true"
+              job: node-exporter
+              instance: worker-1
+              device: /dev/sda4
+              mountpoint: /var
+              fstype: xfs
+            exp_annotations:
+              description: Filesystem on /dev/sda4, mounted on /var, at worker-1 has only 5.50% available space left and is filling up fast.
+              runbook_url: https://github.com/openshift/runbooks/blob/master/alerts/cluster-monitoring-operator/NodeFilesystemSpaceFillingUp.md
+              summary: Filesystem is predicted to run out of space within the next 4 hours.
+
+  - name: WorkerNodeFilesystemAlmostOutOfSpace
+    interval: 1m
+    input_series:
+      # 2% available
+      - series: 'node_filesystem_avail_bytes{job="node-exporter",instance="worker-1",device="/dev/sda4",mountpoint="/var",fstype="xfs"}'
+        values: '20x60'
+      - series: 'node_filesystem_size_bytes{job="node-exporter",instance="worker-1",device="/dev/sda4",mountpoint="/var",fstype="xfs"}'
+        values: '1000x60'
+      - series: 'node_filesystem_readonly{job="node-exporter",instance="worker-1",device="/dev/sda4",mountpoint="/var",fstype="xfs"}'
+        values: '0x60'
+      - series: 'kube_node_role{node="worker-1",role="worker"}'
+        values: '1x60'
+      # Exactly 3% available
+      - series: 'node_filesystem_avail_bytes{job="node-exporter",instance="worker-2",device="/dev/sda4",mountpoint="/var",fstype="xfs"}'
+        values: '30x60'
+      - series: 'node_filesystem_size_bytes{job="node-exporter",instance="worker-2",device="/dev/sda4",mountpoint="/var",fstype="xfs"}'
+        values: '1000x60'
+      - series: 'node_filesystem_readonly{job="node-exporter",instance="worker-2",device="/dev/sda4",mountpoint="/var",fstype="xfs"}'
+        values: '0x60'
+      - series: 'kube_node_role{node="worker-2",role="worker"}'
+        values: '1x60'
+      # Read only
+      - series: 'node_filesystem_avail_bytes{job="node-exporter",instance="worker-3",device="/dev/sda4",mountpoint="/var",fstype="xfs"}'
+        values: '20x60'
+      - series: 'node_filesystem_size_bytes{job="node-exporter",instance="worker-3",device="/dev/sda4",mountpoint="/var",fstype="xfs"}'
+        values: '1000x60'
+      - series: 'node_filesystem_readonly{job="node-exporter",instance="worker-3",device="/dev/sda4",mountpoint="/var",fstype="xfs"}'
+        values: '1x60'
+      - series: 'kube_node_role{node="worker-3",role="worker"}'
+        values: '1x60'
+      # Control plane node
+      - series: 'node_filesystem_avail_bytes{job="node-exporter",instance="master-1",device="/dev/sda4",mountpoint="/var",fstype="xfs"}'
+        values: '20x60'
+      - series: 'node_filesystem_size_bytes{job="node-exporter",instance="master-1",device="/dev/sda4",mountpoint="/var",fstype="xfs"}'
+        values: '1000x60'
+      - series: 'node_filesystem_readonly{job="node-exporter",instance="master-1",device="/dev/sda4",mountpoint="/var",fstype="xfs"}'
+        values: '0x60'
+      - series: 'kube_node_role{node="master-1",role="control-plane"}'
+        values: '1x60'
+    alert_rule_test:
+      - eval_time: 29m
+        alertname: WorkerNodeFilesystemAlmostOutOfSpace
+        exp_alerts: []
+      - eval_time: 31m
+        alertname: WorkerNodeFilesystemAlmostOutOfSpace
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              namespace: openshift-monitoring
+              managed_notification_template: WorkerNodeFilesystemAlmostOutOfSpace
+              send_managed_notification: "true"
+              job: node-exporter
+              instance: worker-1
+              device: /dev/sda4
+              mountpoint: /var
+              fstype: xfs
+            exp_annotations:
+              description: Filesystem on /dev/sda4, mounted on /var, at worker-1 has only 2.00% available space left.
+              runbook_url: https://github.com/openshift/runbooks/blob/master/alerts/cluster-monitoring-operator/NodeFilesystemAlmostOutOfSpace.md
+              summary: Filesystem has less than 3% space left.
+
+  - name: WorkerNodeFilesystemFilesFillingUp
+    interval: 1m
+    input_series:
+      # 19% inodes free and falling by 1 per minute
+      - series: 'node_filesystem_files_free{job="node-exporter",instance="worker-1",device="/dev/sda4",mountpoint="/var",fstype="xfs"}'
+        values: '190-1x170'
+      - series: 'node_filesystem_files{job="node-exporter",instance="worker-1",device="/dev/sda4",mountpoint="/var",fstype="xfs"}'
+        values: '1000x170'
+      - series: 'node_filesystem_readonly{job="node-exporter",instance="worker-1",device="/dev/sda4",mountpoint="/var",fstype="xfs"}'
+        values: '0x170'
+      - series: 'kube_node_role{node="worker-1",role="worker"}'
+        values: '1x170'
+      # Read only
+      - series: 'node_filesystem_files_free{job="node-exporter",instance="worker-2",device="/dev/sda4",mountpoint="/var",fstype="xfs"}'
+        values: '190-1x170'
+      - series: 'node_filesystem_files{job="node-exporter",instance="worker-2",device="/dev/sda4",mountpoint="/var",fstype="xfs"}'
+        values: '1000x170'
+      - series: 'node_filesystem_readonly{job="node-exporter",instance="worker-2",device="/dev/sda4",mountpoint="/var",fstype="xfs"}'
+        values: '1x170'
+      - series: 'kube_node_role{node="worker-2",role="worker"}'
+        values: '1x170'
+      # Low but not falling
+      - series: 'node_filesystem_files_free{job="node-exporter",instance="worker-3",device="/dev/sda4",mountpoint="/var",fstype="xfs"}'
+        values: '150x170'
+      - series: 'node_filesystem_files{job="node-exporter",instance="worker-3",device="/dev/sda4",mountpoint="/var",fstype="xfs"}'
+        values: '1000x170'
+      - series: 'node_filesystem_readonly{job="node-exporter",instance="worker-3",device="/dev/sda4",mountpoint="/var",fstype="xfs"}'
+        values: '0x170'
+      - series: 'kube_node_role{node="worker-3",role="worker"}'
+        values: '1x170'
+      # Control plane node
+      - series: 'node_filesystem_files_free{job="node-exporter",instance="master-1",device="/dev/sda4",mountpoint="/var",fstype="xfs"}'
+        values: '190-1x170'
+      - series: 'node_filesystem_files{job="node-exporter",instance="master-1",device="/dev/sda4",mountpoint="/var",fstype="xfs"}'
+        values: '1000x170'
+      - series: 'node_filesystem_readonly{job="node-exporter",instance="master-1",device="/dev/sda4",mountpoint="/var",fstype="xfs"}'
+        values: '0x170'
+      - series: 'kube_node_role{node="master-1",role="control-plane"}'
+        values: '1x170'
+    alert_rule_test:
+      - eval_time: 60m
+        alertname: WorkerNodeFilesystemFilesFillingUp
+        exp_alerts: []
+      - eval_time: 70m
+        alertname: WorkerNodeFilesystemFilesFillingUp
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              namespace: openshift-monitoring
+              managed_notification_template: WorkerNodeFilesystemFilesFillingUp
+              send_managed_notification: "true"
+              job: node-exporter
+              instance: worker-1
+              device: /dev/sda4
+              mountpoint: /var
+              fstype: xfs
+            exp_annotations:
+              description: Filesystem on /dev/sda4, mounted on /var, at worker-1 has only 12.00% available inodes left and is filling up fast.
+              runbook_url: https://github.com/openshift/runbooks/blob/master/alerts/cluster-monitoring-operator/NodeFilesystemFilesFillingUp.md
+              summary: Filesystem is predicted to run out of inodes within the next 4 hours.
+
+  - name: WorkerNodeFilesystemAlmostOutOfFiles
+    interval: 1m
+    input_series:
+      # 2% inodes free
+      - series: 'node_filesystem_files_free{job="node-exporter",instance="worker-1",device="/dev/sda4",mountpoint="/var",fstype="xfs"}'
+        values: '20x120'
+      - series: 'node_filesystem_files{job="node-exporter",instance="worker-1",device="/dev/sda4",mountpoint="/var",fstype="xfs"}'
+        values: '1000x120'
+      - series: 'node_filesystem_readonly{job="node-exporter",instance="worker-1",device="/dev/sda4",mountpoint="/var",fstype="xfs"}'
+        values: '0x120'
+      - series: 'kube_node_role{node="worker-1",role="worker"}'
+        values: '1x120'
+      # Exactly 3% inodes free
+      - series: 'node_filesystem_files_free{job="node-exporter",instance="worker-2",device="/dev/sda4",mountpoint="/var",fstype="xfs"}'
+        values: '30x120'
+      - series: 'node_filesystem_files{job="node-exporter",instance="worker-2",device="/dev/sda4",mountpoint="/var",fstype="xfs"}'
+        values: '1000x120'
+      - series: 'node_filesystem_readonly{job="node-exporter",instance="worker-2",device="/dev/sda4",mountpoint="/var",fstype="xfs"}'
+        values: '0x120'
+      - series: 'kube_node_role{node="worker-2",role="worker"}'
+        values: '1x120'
+      # Control plane node
+      - series: 'node_filesystem_files_free{job="node-exporter",instance="master-1",device="/dev/sda4",mountpoint="/var",fstype="xfs"}'
+        values: '20x120'
+      - series: 'node_filesystem_files{job="node-exporter",instance="master-1",device="/dev/sda4",mountpoint="/var",fstype="xfs"}'
+        values: '1000x120'
+      - series: 'node_filesystem_readonly{job="node-exporter",instance="master-1",device="/dev/sda4",mountpoint="/var",fstype="xfs"}'
+        values: '0x120'
+      - series: 'kube_node_role{node="master-1",role="control-plane"}'
+        values: '1x120'
+    alert_rule_test:
+      - eval_time: 59m
+        alertname: WorkerNodeFilesystemAlmostOutOfFiles
+        exp_alerts: []
+      - eval_time: 62m
+        alertname: WorkerNodeFilesystemAlmostOutOfFiles
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              namespace: openshift-monitoring
+              managed_notification_template: WorkerNodeFilesystemAlmostOutOfFiles
+              send_managed_notification: "true"
+              job: node-exporter
+              instance: worker-1
+              device: /dev/sda4
+              mountpoint: /var
+              fstype: xfs
+            exp_annotations:
+              description: Filesystem on /dev/sda4, mounted on /var, at worker-1 has only 2.00% available inodes left.
+              runbook_url: https://github.com/openshift/runbooks/blob/master/alerts/cluster-monitoring-operator/NodeFilesystemAlmostOutOfFiles.md
+              summary: Filesystem has less than 3% inodes left.

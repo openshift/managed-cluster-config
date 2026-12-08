@@ -1,0 +1,73 @@
+rule_files:
+  - deploy/sre-prometheus/ocm-agent/100-customer-webooks.PrometheusRule.yaml
+
+evaluation_interval: 1m
+
+tests:
+  - name: slow customer mutating webhook for longer than 15m
+    interval: 1m
+    input_series:
+      # Average duration is 3s (sum rises by 3 per sample, count by 1).
+      - series: 'apiserver_admission_webhook_admission_duration_seconds_sum{name="slow.example.com",operation="CREATE",type="admit"}'
+        values: '0+3x60'
+      - series: 'apiserver_admission_webhook_admission_duration_seconds_count{name="slow.example.com",operation="CREATE",type="admit"}'
+        values: '0+1x60'
+      - series: 'kube_mutatingwebhookconfiguration_webhook_clientconfig_service{webhook_name="slow.example.com",service_name="slow-svc",service_namespace="customer-ns"}'
+        values: '1x60'
+    alert_rule_test:
+      - eval_time: 15m
+        alertname: SlowCustomerWebhookSRE
+        exp_alerts: []
+      - eval_time: 17m
+        alertname: SlowCustomerWebhookSRE
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              namespace: openshift-monitoring
+              send_managed_notification: "true"
+              managed_notification_template: SlowCustomerWebhook
+              duration_threshold: 1 second
+              webhook_name: slow.example.com
+              operation: CREATE
+              type: mutating
+              service_name: slow-svc
+              service_namespace: customer-ns
+            exp_annotations:
+              summary: Customer defined admission webhook is slow.
+              description: slow.example.com webhook is slow on CREATE operations
+
+  - name: webhooks that must not fire
+    interval: 1m
+    input_series:
+      # Name ends in .openshift.io
+      - series: 'apiserver_admission_webhook_admission_duration_seconds_sum{name="foo.openshift.io",operation="CREATE",type="admit"}'
+        values: '0+3x60'
+      - series: 'apiserver_admission_webhook_admission_duration_seconds_count{name="foo.openshift.io",operation="CREATE",type="admit"}'
+        values: '0+1x60'
+      - series: 'kube_mutatingwebhookconfiguration_webhook_clientconfig_service{webhook_name="foo.openshift.io",service_name="svc",service_namespace="customer-ns"}'
+        values: '1x60'
+      # ACS webhook
+      - series: 'apiserver_admission_webhook_admission_duration_seconds_sum{name="policyeval.stackrox.io",operation="CREATE",type="admit"}'
+        values: '0+3x60'
+      - series: 'apiserver_admission_webhook_admission_duration_seconds_count{name="policyeval.stackrox.io",operation="CREATE",type="admit"}'
+        values: '0+1x60'
+      - series: 'kube_mutatingwebhookconfiguration_webhook_clientconfig_service{webhook_name="policyeval.stackrox.io",service_name="svc",service_namespace="stackrox"}'
+        values: '1x60'
+      # Service in an openshift- namespace
+      - series: 'apiserver_admission_webhook_admission_duration_seconds_sum{name="platform.example.com",operation="CREATE",type="admit"}'
+        values: '0+3x60'
+      - series: 'apiserver_admission_webhook_admission_duration_seconds_count{name="platform.example.com",operation="CREATE",type="admit"}'
+        values: '0+1x60'
+      - series: 'kube_mutatingwebhookconfiguration_webhook_clientconfig_service{webhook_name="platform.example.com",service_name="svc",service_namespace="openshift-config"}'
+        values: '1x60'
+      # Average duration is exactly 1s
+      - series: 'apiserver_admission_webhook_admission_duration_seconds_sum{name="edge.example.com",operation="CREATE",type="admit"}'
+        values: '0+1x60'
+      - series: 'apiserver_admission_webhook_admission_duration_seconds_count{name="edge.example.com",operation="CREATE",type="admit"}'
+        values: '0+1x60'
+      - series: 'kube_mutatingwebhookconfiguration_webhook_clientconfig_service{webhook_name="edge.example.com",service_name="svc",service_namespace="customer-ns"}'
+        values: '1x60'
+    alert_rule_test:
+      - eval_time: 30m
+        alertname: SlowCustomerWebhookSRE
+        exp_alerts: []

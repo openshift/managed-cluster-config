@@ -1,0 +1,39 @@
+rule_files:
+  - deploy/sre-prometheus/ocm-agent/100-ocm-agent-upgrade.PrometheusRule.yaml
+
+evaluation_interval: 1m
+
+tests:
+  - name: control plane upgrade timeout alert firing for longer than 30m
+    interval: 1m
+    input_series:
+      - series: 'ALERTS{alertname="UpgradeControlPlaneUpgradeTimeoutSRE",alertstate="firing",severity="critical",version="4.14.5"}'
+        values: '1x60'
+    alert_rule_test:
+      - eval_time: 29m
+        alertname: UpgradeControlPlaneUpgradeTimeoutNotificationSRE
+        exp_alerts: []
+      # count() drops the version label, so the annotations have an empty version.
+      - eval_time: 31m
+        alertname: UpgradeControlPlaneUpgradeTimeoutNotificationSRE
+        exp_alerts:
+          - exp_labels:
+              severity: info
+              namespace: openshift-monitoring
+              managed_notification_template: UpgradeControlPlaneUpgradeTimeout
+              send_managed_notification: "true"
+            exp_annotations:
+              summary: "Controlplane upgrade timeout for "
+              description: "controlplane upgrade for  cannot be finished in the given time period"
+
+  - name: source alert pending or a different alert does not fire
+    interval: 1m
+    input_series:
+      - series: 'ALERTS{alertname="UpgradeControlPlaneUpgradeTimeoutSRE",alertstate="pending",version="4.14.5"}'
+        values: '1x60'
+      - series: 'ALERTS{alertname="UpgradeConfigValidationFailedSRE",alertstate="firing"}'
+        values: '1x60'
+    alert_rule_test:
+      - eval_time: 45m
+        alertname: UpgradeControlPlaneUpgradeTimeoutNotificationSRE
+        exp_alerts: []
