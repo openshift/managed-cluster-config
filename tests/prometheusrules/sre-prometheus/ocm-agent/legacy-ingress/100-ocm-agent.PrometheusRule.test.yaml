@@ -1,0 +1,41 @@
+rule_files:
+  - deploy/sre-prometheus/ocm-agent/legacy-ingress/100-ocm-agent.PrometheusRule.yaml
+
+evaluation_interval: 1m
+
+tests:
+  # The rule has no "for", so there is no pending case.
+  - name: ingress controller event counter increases
+    interval: 1m
+    input_series:
+      - series: 'splunkforwarder_audit_filter_exposed_splunk_event_total{alert="UserCreatedIngressControllerDetected",pod="splunkforwarder-ds-abc"}'
+        values: '0x10 1x20'
+    alert_rule_test:
+      - eval_time: 12m
+        alertname: MultipleIngressControllersDetectedNotificationSRE
+        exp_alerts:
+          - exp_labels:
+              severity: Info
+              namespace: openshift-monitoring
+              send_managed_notification: "true"
+              managed_notification_template: MultipleIngressControllersDetected
+
+  - name: counter unchanged does not fire
+    interval: 1m
+    input_series:
+      - series: 'splunkforwarder_audit_filter_exposed_splunk_event_total{alert="UserCreatedIngressControllerDetected",pod="splunkforwarder-ds-abc"}'
+        values: '1x30'
+    alert_rule_test:
+      - eval_time: 12m
+        alertname: MultipleIngressControllersDetectedNotificationSRE
+        exp_alerts: []
+
+  - name: counter for another alert increases does not fire
+    interval: 1m
+    input_series:
+      - series: 'splunkforwarder_audit_filter_exposed_splunk_event_total{alert="SomethingElse",pod="splunkforwarder-ds-abc"}'
+        values: '0x10 1x20'
+    alert_rule_test:
+      - eval_time: 12m
+        alertname: MultipleIngressControllersDetectedNotificationSRE
+        exp_alerts: []

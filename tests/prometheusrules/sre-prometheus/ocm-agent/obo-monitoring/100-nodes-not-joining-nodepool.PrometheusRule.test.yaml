@@ -1,0 +1,143 @@
+rule_files:
+  - deploy/sre-prometheus/ocm-agent/obo-monitoring/100-nodes-not-joining-nodepool.PrometheusRule.yaml
+
+evaluation_interval: 1m
+
+# The recording rules and the alerts are in the same group, so promtool
+# evaluates them in file order. sre:nodepool:all_components_available and
+# sre:nodepool:invalid_payload_nodepool_provision_failure are not in this
+# file and are given as input series.
+tests:
+  - name: on-demand nodepool below its size for 60m fires only the on-demand alert
+    interval: 1m
+    input_series:
+      - series: 'hypershift_nodepools_available_replicas{_id="id1",cluster_name="c1",exported_namespace="ocm-production-id1",namespace="hypershift-mc",name="np1"}'
+        values: '1x80'
+      - series: 'hypershift_nodepools_size{_id="id1",cluster_name="c1",exported_namespace="ocm-production-id1",namespace="hypershift-mc",name="np1"}'
+        values: '2x80'
+      - series: 'sre:nodepool:all_components_available{exported_namespace="ocm-production-id1"}'
+        values: '1x80'
+    alert_rule_test:
+      - eval_time: 59m
+        alertname: NodepoolFailureNotification
+        exp_alerts: []
+      - eval_time: 61m
+        alertname: NodepoolFailureNotification
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              send_managed_notification: "true"
+              managed_notification_template: nodepool-provisioning-failure
+              cluster_id: id1
+              namespace: hypershift-mc
+              _id: id1
+              cluster_name: c1
+              exported_namespace: ocm-production-id1
+            exp_annotations:
+              description: "One or more on-demand nodepools for cluster id1 have not reached their target size for more than 1 hour"
+              summary: "On-demand NodePool provisioning Failure"
+      - eval_time: 61m
+        alertname: SpotNodepoolFailureNotification
+        exp_alerts: []
+
+  - name: spot nodepool below its size for 60m fires only the spot alert
+    interval: 1m
+    input_series:
+      - series: 'hypershift_nodepools_available_replicas{_id="id2",cluster_name="c2",exported_namespace="ocm-production-id2",namespace="hypershift-mc",name="np-spot"}'
+        values: '1x80'
+      - series: 'hypershift_nodepools_size{_id="id2",cluster_name="c2",exported_namespace="ocm-production-id2",namespace="hypershift-mc",name="np-spot"}'
+        values: '2x80'
+      - series: 'hypershift_nodepool_spec_info{exported_namespace="ocm-production-id2",nodepool_name="np-spot",market_type="Spot"}'
+        values: '1x80'
+      - series: 'sre:nodepool:all_components_available{exported_namespace="ocm-production-id2"}'
+        values: '1x80'
+    alert_rule_test:
+      - eval_time: 59m
+        alertname: SpotNodepoolFailureNotification
+        exp_alerts: []
+      - eval_time: 61m
+        alertname: SpotNodepoolFailureNotification
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              send_managed_notification: "true"
+              managed_notification_template: nodepool-provisioning-failure-spot
+              cluster_id: id2
+              namespace: hypershift-mc
+              _id: id2
+              cluster_name: c2
+              exported_namespace: ocm-production-id2
+            exp_annotations:
+              description: "One or more spot instance nodepools for cluster id2 have not reached their target size for more than 1 hour"
+              summary: "Spot NodePool provisioning Failure"
+      - eval_time: 61m
+        alertname: NodepoolFailureNotification
+        exp_alerts: []
+
+  - name: nodepools that are healthy, excluded or have other components unavailable do not fire
+    interval: 1m
+    input_series:
+      # Available replicas equal the size.
+      - series: 'hypershift_nodepools_available_replicas{_id="id3",cluster_name="c3",exported_namespace="ocm-production-id3",namespace="hypershift-mc",name="np1"}'
+        values: '2x80'
+      - series: 'hypershift_nodepools_size{_id="id3",cluster_name="c3",exported_namespace="ocm-production-id3",namespace="hypershift-mc",name="np1"}'
+        values: '2x80'
+      - series: 'sre:nodepool:all_components_available{exported_namespace="ocm-production-id3"}'
+        values: '1x80'
+      # Other cluster components are not available.
+      - series: 'hypershift_nodepools_available_replicas{_id="id4",cluster_name="c4",exported_namespace="ocm-production-id4",namespace="hypershift-mc",name="np1"}'
+        values: '1x80'
+      - series: 'hypershift_nodepools_size{_id="id4",cluster_name="c4",exported_namespace="ocm-production-id4",namespace="hypershift-mc",name="np1"}'
+        values: '2x80'
+      - series: 'sre:nodepool:all_components_available{exported_namespace="ocm-production-id4"}'
+        values: '0x80'
+      # The cluster is in limited support.
+      - series: 'hypershift_nodepools_available_replicas{_id="id5",cluster_name="c5",exported_namespace="ocm-production-id5",namespace="hypershift-mc",name="np1"}'
+        values: '1x80'
+      - series: 'hypershift_nodepools_size{_id="id5",cluster_name="c5",exported_namespace="ocm-production-id5",namespace="hypershift-mc",name="np1"}'
+        values: '2x80'
+      - series: 'sre:nodepool:all_components_available{exported_namespace="ocm-production-id5"}'
+        values: '1x80'
+      - series: 'hypershift_cluster_limited_support_enabled{_id="id5"}'
+        values: '1x80'
+      # The nodepool size is 0.
+      - series: 'hypershift_nodepools_available_replicas{_id="id6",cluster_name="c6",exported_namespace="ocm-production-id6",namespace="hypershift-mc",name="np1"}'
+        values: '0x80'
+      - series: 'hypershift_nodepools_size{_id="id6",cluster_name="c6",exported_namespace="ocm-production-id6",namespace="hypershift-mc",name="np1"}'
+        values: '0x80'
+      - series: 'sre:nodepool:all_components_available{exported_namespace="ocm-production-id6"}'
+        values: '1x80'
+      # The cluster is being deleted.
+      - series: 'hypershift_nodepools_available_replicas{_id="id7",cluster_name="c7",exported_namespace="ocm-production-id7",namespace="hypershift-mc",name="np1"}'
+        values: '1x80'
+      - series: 'hypershift_nodepools_size{_id="id7",cluster_name="c7",exported_namespace="ocm-production-id7",namespace="hypershift-mc",name="np1"}'
+        values: '2x80'
+      - series: 'sre:nodepool:all_components_available{exported_namespace="ocm-production-id7"}'
+        values: '1x80'
+      - series: 'hypershift_cluster_deleting_duration_seconds{exported_namespace="ocm-production-id7"}'
+        values: '30x80'
+      # A CAPI machine in the cluster namespace is Deleting.
+      - series: 'hypershift_nodepools_available_replicas{_id="id8",cluster_name="c8",exported_namespace="ocm-production-id8",namespace="hypershift-mc",name="np1"}'
+        values: '1x80'
+      - series: 'hypershift_nodepools_size{_id="id8",cluster_name="c8",exported_namespace="ocm-production-id8",namespace="hypershift-mc",name="np1"}'
+        values: '2x80'
+      - series: 'sre:nodepool:all_components_available{exported_namespace="ocm-production-id8"}'
+        values: '1x80'
+      - series: 'capi_machine_info{exported_namespace="ocm-production-id8-c8",status_phase="Deleting"}'
+        values: '1x80'
+      # The nodepool provisioning failure is caused by an invalid payload.
+      - series: 'hypershift_nodepools_available_replicas{_id="id9",cluster_name="c9",exported_namespace="ocm-production-id9",namespace="hypershift-mc",name="np1"}'
+        values: '1x80'
+      - series: 'hypershift_nodepools_size{_id="id9",cluster_name="c9",exported_namespace="ocm-production-id9",namespace="hypershift-mc",name="np1"}'
+        values: '2x80'
+      - series: 'sre:nodepool:all_components_available{exported_namespace="ocm-production-id9"}'
+        values: '1x80'
+      - series: 'sre:nodepool:invalid_payload_nodepool_provision_failure{exported_namespace="ocm-production-id9"}'
+        values: '1x80'
+    alert_rule_test:
+      - eval_time: 70m
+        alertname: NodepoolFailureNotification
+        exp_alerts: []
+      - eval_time: 70m
+        alertname: SpotNodepoolFailureNotification
+        exp_alerts: []

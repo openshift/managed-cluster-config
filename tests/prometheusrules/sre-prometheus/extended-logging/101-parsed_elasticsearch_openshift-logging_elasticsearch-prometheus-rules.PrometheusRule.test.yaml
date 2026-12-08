@@ -1,0 +1,438 @@
+# The rules read es_* metrics from the Elasticsearch exporter, which uses the
+# labels cluster, instance, node and pod.
+rule_files:
+  - deploy/sre-prometheus/extended-logging/101-parsed_elasticsearch_openshift-logging_elasticsearch-prometheus-rules.PrometheusRule.yaml
+
+evaluation_interval: 1m
+
+tests:
+  - name: cluster status RED for 7m fires the critical rule only
+    interval: 1m
+    input_series:
+      - series: 'es_cluster_status{cluster="elasticsearch",instance="10.128.2.10:60001",node="es-cdm-1",pod="es-cdm-1-pod"}'
+        values: '2x40'
+    alert_rule_test:
+      - eval_time: 6m
+        alertname: ElasticsearchClusterNotHealthySRE
+        exp_alerts: []
+      - eval_time: 8m
+        alertname: ElasticsearchClusterNotHealthySRE
+        exp_alerts:
+          - exp_labels:
+              cluster: elasticsearch
+              namespace: openshift-logging
+              severity: critical
+            exp_annotations:
+              message: "Cluster elasticsearch health status has been RED for at least 7m. Cluster does not accept writes, shards may be missing or master node hasn't been elected yet."
+              summary: Cluster health status is RED
+
+  - name: cluster status YELLOW for 20m fires the warning rule only
+    interval: 1m
+    input_series:
+      - series: 'es_cluster_status{cluster="elasticsearch",instance="10.128.2.10:60001",node="es-cdm-1",pod="es-cdm-1-pod"}'
+        values: '1x40'
+    alert_rule_test:
+      - eval_time: 19m
+        alertname: ElasticsearchClusterNotHealthySRE
+        exp_alerts: []
+      - eval_time: 21m
+        alertname: ElasticsearchClusterNotHealthySRE
+        exp_alerts:
+          - exp_labels:
+              cluster: elasticsearch
+              namespace: openshift-logging
+              severity: warning
+            exp_annotations:
+              message: "Cluster elasticsearch health status has been YELLOW for at least 20m. Some shard replicas are not allocated."
+              summary: Cluster health status is YELLOW
+
+  - name: cluster status GREEN does not fire
+    interval: 1m
+    input_series:
+      - series: 'es_cluster_status{cluster="elasticsearch",instance="10.128.2.10:60001",node="es-cdm-1",pod="es-cdm-1-pod"}'
+        values: '0x40'
+    alert_rule_test:
+      - eval_time: 30m
+        alertname: ElasticsearchClusterNotHealthySRE
+        exp_alerts: []
+
+  - name: write rejection ratio above 5% for 10m
+    interval: 1m
+    input_series:
+      - series: 'writing:reject_ratio:rate2m{cluster="elasticsearch",node="es-cdm-1"}'
+        values: '0.2x30'
+      # Exactly 5%.
+      - series: 'writing:reject_ratio:rate2m{cluster="elasticsearch",node="es-cdm-2"}'
+        values: '0.05x30'
+    alert_rule_test:
+      - eval_time: 9m
+        alertname: ElasticsearchWriteRequestsRejectionJumpsSRE
+        exp_alerts: []
+      - eval_time: 11m
+        alertname: ElasticsearchWriteRequestsRejectionJumpsSRE
+        exp_alerts:
+          - exp_labels:
+              cluster: elasticsearch
+              node: es-cdm-1
+              namespace: openshift-logging
+              severity: warning
+            exp_annotations:
+              message: "High Write Rejection Ratio at es-cdm-1 node in elasticsearch cluster. This node may not be keeping up with the indexing speed."
+              summary: "High Write Rejection Ratio - 20%"
+
+  - name: disk usage of 90% reaches the low watermark only
+    interval: 1m
+    input_series:
+      - series: 'es_fs_path_available_bytes{cluster="elasticsearch",instance="10.128.2.10:60001",node="es-cdm-1",pod="es-cdm-1-pod"}'
+        values: '10x20'
+      - series: 'es_fs_path_total_bytes{cluster="elasticsearch",instance="10.128.2.10:60001",node="es-cdm-1",pod="es-cdm-1-pod"}'
+        values: '100x20'
+      - series: 'es_cluster_routing_allocation_disk_watermark_low_pct{instance="10.128.2.10:60001",pod="es-cdm-1-pod"}'
+        values: '85x20'
+      # The usage equals the high watermark, so the high rule does not fire.
+      - series: 'es_cluster_routing_allocation_disk_watermark_high_pct{instance="10.128.2.10:60001",pod="es-cdm-1-pod"}'
+        values: '90x20'
+      - series: 'es_cluster_routing_allocation_disk_watermark_flood_stage_pct{instance="10.128.2.10:60001",pod="es-cdm-1-pod"}'
+        values: '95x20'
+    alert_rule_test:
+      - eval_time: 4m
+        alertname: ElasticsearchNodeDiskWatermarkReachedSRE
+        exp_alerts: []
+      - eval_time: 6m
+        alertname: ElasticsearchNodeDiskWatermarkReachedSRE
+        exp_alerts:
+          - exp_labels:
+              instance: "10.128.2.10:60001"
+              pod: es-cdm-1-pod
+              namespace: openshift-logging
+              severity: info
+              window: short
+              mark: low
+            exp_annotations:
+              message: "Disk Low Watermark Reached at es-cdm-1-pod pod. Shards can not be allocated to this node anymore. You should consider adding more disk to the node."
+              summary: "Disk Low Watermark Reached - disk saturation is 90%"
+
+  - name: disk usage of 96% reaches all three short watermarks
+    interval: 1m
+    input_series:
+      - series: 'es_fs_path_available_bytes{cluster="elasticsearch",instance="10.128.2.10:60001",node="es-cdm-1",pod="es-cdm-1-pod"}'
+        values: '4x20'
+      - series: 'es_fs_path_total_bytes{cluster="elasticsearch",instance="10.128.2.10:60001",node="es-cdm-1",pod="es-cdm-1-pod"}'
+        values: '100x20'
+      - series: 'es_cluster_routing_allocation_disk_watermark_low_pct{instance="10.128.2.10:60001",pod="es-cdm-1-pod"}'
+        values: '85x20'
+      - series: 'es_cluster_routing_allocation_disk_watermark_high_pct{instance="10.128.2.10:60001",pod="es-cdm-1-pod"}'
+        values: '90x20'
+      - series: 'es_cluster_routing_allocation_disk_watermark_flood_stage_pct{instance="10.128.2.10:60001",pod="es-cdm-1-pod"}'
+        values: '95x20'
+    alert_rule_test:
+      - eval_time: 4m
+        alertname: ElasticsearchNodeDiskWatermarkReachedSRE
+        exp_alerts: []
+      - eval_time: 6m
+        alertname: ElasticsearchNodeDiskWatermarkReachedSRE
+        exp_alerts:
+          - exp_labels:
+              instance: "10.128.2.10:60001"
+              pod: es-cdm-1-pod
+              namespace: openshift-logging
+              severity: info
+              window: short
+              mark: low
+            exp_annotations:
+              message: "Disk Low Watermark Reached at es-cdm-1-pod pod. Shards can not be allocated to this node anymore. You should consider adding more disk to the node."
+              summary: "Disk Low Watermark Reached - disk saturation is 96%"
+          - exp_labels:
+              instance: "10.128.2.10:60001"
+              pod: es-cdm-1-pod
+              namespace: openshift-logging
+              severity: warning
+              window: short
+              mark: high
+            exp_annotations:
+              message: "Disk High Watermark Reached at es-cdm-1-pod pod. Some shards will be re-allocated to different nodes if possible. Make sure more disk space is added to the node or drop old indices allocated to this node."
+              summary: "Disk High Watermark Reached - disk saturation is 96%"
+          - exp_labels:
+              instance: "10.128.2.10:60001"
+              pod: es-cdm-1-pod
+              namespace: openshift-logging
+              severity: warning
+              window: short
+              mark: flood
+            exp_annotations:
+              message: "Disk Flood Stage Watermark Reached at es-cdm-1-pod. Every index having a shard allocated on this node is enforced a read-only block. The index block must be released manually when the disk utilization falls below the high watermark."
+              summary: "Disk Flood Stage Watermark Reached - disk saturation is 96%"
+
+  - name: predicted disk usage above all watermarks for 1h fires the three long rules
+    interval: 5m
+    input_series:
+      # Free space falls by 1 per 5m, so the usage is 38% at 65m and the
+      # predicted usage in 6h is above 100%.
+      - series: 'es_fs_path_available_bytes{cluster="elasticsearch",instance="10.128.2.10:60001",node="es-cdm-1",pod="es-cdm-1-pod"}'
+        values: '75-1x40'
+      - series: 'es_fs_path_total_bytes{cluster="elasticsearch",instance="10.128.2.10:60001",node="es-cdm-1",pod="es-cdm-1-pod"}'
+        values: '100x40'
+      - series: 'es_cluster_routing_allocation_disk_watermark_low_pct{instance="10.128.2.10:60001",pod="es-cdm-1-pod"}'
+        values: '85x40'
+      - series: 'es_cluster_routing_allocation_disk_watermark_high_pct{instance="10.128.2.10:60001",pod="es-cdm-1-pod"}'
+        values: '90x40'
+      - series: 'es_cluster_routing_allocation_disk_watermark_flood_stage_pct{instance="10.128.2.10:60001",pod="es-cdm-1-pod"}'
+        values: '95x40'
+    alert_rule_test:
+      - eval_time: 64m
+        alertname: ElasticsearchNodeDiskWatermarkReachedSRE
+        exp_alerts: []
+      - eval_time: 66m
+        alertname: ElasticsearchNodeDiskWatermarkReachedSRE
+        exp_alerts:
+          - exp_labels:
+              instance: "10.128.2.10:60001"
+              pod: es-cdm-1-pod
+              namespace: openshift-logging
+              severity: warning
+              window: long
+              mark: low
+            exp_annotations:
+              message: "Disk Low Watermark is predicted to be reached within the next 6h at es-cdm-1-pod pod. Shards can not be allocated to this node anymore. You should consider adding more disk to the node."
+              summary: "Disk Low Watermark is predicted to be reached within next 6h."
+          - exp_labels:
+              instance: "10.128.2.10:60001"
+              pod: es-cdm-1-pod
+              namespace: openshift-logging
+              severity: warning
+              window: long
+              mark: high
+            exp_annotations:
+              message: "Disk High Watermark is predicted to be reached within the next 6h at es-cdm-1-pod pod. Some shards will be re-allocated to different nodes if possible. Make sure more disk space is added to the node or drop old indices allocated to this node."
+              summary: "Disk High Watermark is predicted to be reached within next 6h."
+          - exp_labels:
+              instance: "10.128.2.10:60001"
+              pod: es-cdm-1-pod
+              namespace: openshift-logging
+              severity: warning
+              window: long
+              mark: flood
+            exp_annotations:
+              message: "Disk Flood Stage Watermark is predicted to be reached within the next 6h at es-cdm-1-pod. Every index having a shard allocated on this node is enforced a read-only block. The index block must be released manually when the disk utilization falls below the high watermark."
+              summary: "Disk Flood Stage Watermark is predicted to be reached within next 6h."
+
+  - name: flat disk usage of 40% does not fire any watermark rule
+    interval: 5m
+    input_series:
+      - series: 'es_fs_path_available_bytes{cluster="elasticsearch",instance="10.128.2.10:60001",node="es-cdm-1",pod="es-cdm-1-pod"}'
+        values: '60x40'
+      - series: 'es_fs_path_total_bytes{cluster="elasticsearch",instance="10.128.2.10:60001",node="es-cdm-1",pod="es-cdm-1-pod"}'
+        values: '100x40'
+      - series: 'es_cluster_routing_allocation_disk_watermark_low_pct{instance="10.128.2.10:60001",pod="es-cdm-1-pod"}'
+        values: '85x40'
+      - series: 'es_cluster_routing_allocation_disk_watermark_high_pct{instance="10.128.2.10:60001",pod="es-cdm-1-pod"}'
+        values: '90x40'
+      - series: 'es_cluster_routing_allocation_disk_watermark_flood_stage_pct{instance="10.128.2.10:60001",pod="es-cdm-1-pod"}'
+        values: '95x40'
+    alert_rule_test:
+      - eval_time: 66m
+        alertname: ElasticsearchNodeDiskWatermarkReachedSRE
+        exp_alerts: []
+
+  - name: JVM heap above 75% for 10m
+    interval: 1m
+    input_series:
+      - series: 'es_jvm_mem_heap_used_percent{cluster="elasticsearch",instance="10.128.2.10:60001",node="es-cdm-1",pod="es-cdm-1-pod"}'
+        values: '80x30'
+      # Exactly 75%.
+      - series: 'es_jvm_mem_heap_used_percent{cluster="elasticsearch",instance="10.128.2.11:60001",node="es-cdm-2",pod="es-cdm-2-pod"}'
+        values: '75x30'
+    alert_rule_test:
+      - eval_time: 9m
+        alertname: ElasticsearchJVMHeapUseHighSRE
+        exp_alerts: []
+      - eval_time: 11m
+        alertname: ElasticsearchJVMHeapUseHighSRE
+        exp_alerts:
+          - exp_labels:
+              cluster: elasticsearch
+              instance: "10.128.2.10:60001"
+              node: es-cdm-1
+              namespace: openshift-logging
+              severity: info
+            exp_annotations:
+              message: "JVM Heap usage on the node es-cdm-1 in elasticsearch cluster is 80%."
+              summary: JVM Heap usage on the node is high
+
+  - name: system CPU above 90% for 1m
+    interval: 1m
+    input_series:
+      - series: 'es_os_cpu_percent{cluster="elasticsearch",instance="10.128.2.10:60001",node="es-cdm-1",pod="es-cdm-1-pod"}'
+        values: '95x10'
+      # Exactly 90%.
+      - series: 'es_os_cpu_percent{cluster="elasticsearch",instance="10.128.2.11:60001",node="es-cdm-2",pod="es-cdm-2-pod"}'
+        values: '90x10'
+    alert_rule_test:
+      - eval_time: 0m
+        alertname: AggregatedLoggingSystemCPUHighSRE
+        exp_alerts: []
+      - eval_time: 2m
+        alertname: AggregatedLoggingSystemCPUHighSRE
+        exp_alerts:
+          - exp_labels:
+              cluster: elasticsearch
+              instance: "10.128.2.10:60001"
+              node: es-cdm-1
+              namespace: openshift-logging
+              severity: info
+            exp_annotations:
+              message: "System CPU usage on the node es-cdm-1 in elasticsearch cluster is 95%."
+              summary: System CPU usage is high
+
+  - name: process CPU above 90% for 1m
+    interval: 1m
+    input_series:
+      - series: 'es_process_cpu_percent{cluster="elasticsearch",instance="10.128.2.10:60001",node="es-cdm-1",pod="es-cdm-1-pod"}'
+        values: '95x10'
+      # Exactly 90%.
+      - series: 'es_process_cpu_percent{cluster="elasticsearch",instance="10.128.2.11:60001",node="es-cdm-2",pod="es-cdm-2-pod"}'
+        values: '90x10'
+    alert_rule_test:
+      - eval_time: 0m
+        alertname: ElasticsearchProcessCPUHighSRE
+        exp_alerts: []
+      - eval_time: 2m
+        alertname: ElasticsearchProcessCPUHighSRE
+        exp_alerts:
+          - exp_labels:
+              cluster: elasticsearch
+              instance: "10.128.2.10:60001"
+              node: es-cdm-1
+              namespace: openshift-logging
+              severity: info
+            exp_annotations:
+              message: "ES process CPU usage on the node es-cdm-1 in elasticsearch cluster is 95%."
+              summary: ES process CPU usage is high
+
+  - name: disk predicted to fill within 6h on a small disk fires both disk rules
+    interval: 5m
+    input_series:
+      # Free space falls by 1e9 per 5m, so the predicted free space in 6h is negative.
+      - series: 'es_fs_path_available_bytes{cluster="elasticsearch",instance="10.128.2.10:60001",node="es-cdm-1",pod="es-cdm-1-pod"}'
+        values: '50000000000-1000000000x30'
+      # 100e9 bytes is below 390Gi.
+      - series: 'es_fs_path_total_bytes{cluster="elasticsearch",instance="10.128.2.10:60001",node="es-cdm-1",pod="es-cdm-1-pod"}'
+        values: '100000000000x30'
+    alert_rule_test:
+      - eval_time: 64m
+        alertname: ElasticsearchDiskSpaceRunningLowSRE
+        exp_alerts: []
+      - eval_time: 64m
+        alertname: ElasticsearchDiskNeedsResizingSRE
+        exp_alerts: []
+      - eval_time: 66m
+        alertname: ElasticsearchDiskSpaceRunningLowSRE
+        exp_alerts:
+          - exp_labels:
+              namespace: openshift-logging
+              severity: warning
+            exp_annotations:
+              message: "Cluster  is predicted to be out of disk space within the next 6h."
+              summary: Cluster low on disk space
+      - eval_time: 66m
+        alertname: ElasticsearchDiskNeedsResizingSRE
+        exp_alerts:
+          - exp_labels:
+              namespace: openshift-logging
+              severity: critical
+            exp_annotations:
+              message: "Cluster  is predicted to be out of disk space within the next 6h and each of its disks should be resized to 400Gi."
+              summary: Cluster low on disk space and needs resizing
+
+  - name: disk predicted to fill within 6h on a large disk fires only the low space rule
+    interval: 5m
+    input_series:
+      - series: 'es_fs_path_available_bytes{cluster="elasticsearch",instance="10.128.2.10:60001",node="es-cdm-1",pod="es-cdm-1-pod"}'
+        values: '50000000000-1000000000x30'
+      # 500e9 bytes is above 390Gi.
+      - series: 'es_fs_path_total_bytes{cluster="elasticsearch",instance="10.128.2.10:60001",node="es-cdm-1",pod="es-cdm-1-pod"}'
+        values: '500000000000x30'
+    alert_rule_test:
+      - eval_time: 66m
+        alertname: ElasticsearchDiskSpaceRunningLowSRE
+        exp_alerts:
+          - exp_labels:
+              namespace: openshift-logging
+              severity: warning
+            exp_annotations:
+              message: "Cluster  is predicted to be out of disk space within the next 6h."
+              summary: Cluster low on disk space
+      - eval_time: 66m
+        alertname: ElasticsearchDiskNeedsResizingSRE
+        exp_alerts: []
+
+  - name: flat free disk space does not fire the disk prediction rules
+    interval: 5m
+    input_series:
+      - series: 'es_fs_path_available_bytes{cluster="elasticsearch",instance="10.128.2.10:60001",node="es-cdm-1",pod="es-cdm-1-pod"}'
+        values: '50000000000x30'
+      - series: 'es_fs_path_total_bytes{cluster="elasticsearch",instance="10.128.2.10:60001",node="es-cdm-1",pod="es-cdm-1-pod"}'
+        values: '100000000000x30'
+    alert_rule_test:
+      - eval_time: 66m
+        alertname: ElasticsearchDiskSpaceRunningLowSRE
+        exp_alerts: []
+      - eval_time: 66m
+        alertname: ElasticsearchDiskNeedsResizingSRE
+        exp_alerts: []
+
+  - name: file descriptors predicted to run out within 1h for 10m
+    interval: 1m
+    input_series:
+      - series: 'es_process_file_descriptors_max_number{cluster="elasticsearch",instance="10.128.2.10:60001",node="es-cdm-1",pod="es-cdm-1-pod"}'
+        values: '1000x40'
+      - series: 'es_process_file_descriptors_open_number{cluster="elasticsearch",instance="10.128.2.10:60001",node="es-cdm-1",pod="es-cdm-1-pod"}'
+        values: '0+50x40'
+      # Open descriptors stay flat.
+      - series: 'es_process_file_descriptors_max_number{cluster="elasticsearch",instance="10.128.2.11:60001",node="es-cdm-2",pod="es-cdm-2-pod"}'
+        values: '1000x40'
+      - series: 'es_process_file_descriptors_open_number{cluster="elasticsearch",instance="10.128.2.11:60001",node="es-cdm-2",pod="es-cdm-2-pod"}'
+        values: '100x40'
+    alert_rule_test:
+      - eval_time: 10m
+        alertname: ElasticsearchHighFileDescriptorUsageSRE
+        exp_alerts: []
+      - eval_time: 12m
+        alertname: ElasticsearchHighFileDescriptorUsageSRE
+        exp_alerts:
+          - exp_labels:
+              cluster: elasticsearch
+              instance: "10.128.2.10:60001"
+              node: es-cdm-1
+              pod: es-cdm-1-pod
+              namespace: openshift-logging
+              severity: warning
+            exp_annotations:
+              message: "Cluster elasticsearch is predicted to be out of file descriptors within the next hour."
+              summary: Cluster low on file descriptors
+
+  - name: elasticsearch operator CSV not succeeded for 10m
+    interval: 1m
+    input_series:
+      - series: 'csv_succeeded{name="elasticsearch-operator.5.3.5-20",namespace="openshift-logging",version="5.3.5-20"}'
+        values: '0x30'
+      # Other CSVs and a succeeded CSV.
+      - series: 'csv_succeeded{name="cluster-logging.5.3.5-20",namespace="openshift-logging",version="5.3.5-20"}'
+        values: '0x30'
+      - series: 'csv_succeeded{name="elasticsearch-operator.5.3.5-20",namespace="openshift-operators",version="5.3.5-20"}'
+        values: '1x30'
+    alert_rule_test:
+      - eval_time: 9m
+        alertname: ElasticsearchOperatorCSVNotSuccessfulSRE
+        exp_alerts: []
+      - eval_time: 11m
+        alertname: ElasticsearchOperatorCSVNotSuccessfulSRE
+        exp_alerts:
+          - exp_labels:
+              name: elasticsearch-operator.5.3.5-20
+              version: 5.3.5-20
+              namespace: openshift-logging
+              severity: warning
+            exp_annotations:
+              message: "Elasticsearch Operator CSV has not reconciled succesfully."
+              summary: Elasticsearch Operator CSV Not Successful

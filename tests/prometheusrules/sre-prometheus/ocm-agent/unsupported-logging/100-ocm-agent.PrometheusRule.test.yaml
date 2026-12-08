@@ -1,0 +1,94 @@
+rule_files:
+  - deploy/sre-prometheus/ocm-agent/unsupported-logging/100-ocm-agent.PrometheusRule.yaml
+
+evaluation_interval: 1m
+
+# count() drops all labels, so the alerts carry only the labels from the rule.
+tests:
+  - name: ElasticsearchNodeDiskWatermarkReached critical alert firing for 30m
+    interval: 1m
+    input_series:
+      - series: 'ALERTS{alertname="ElasticsearchNodeDiskWatermarkReached",alertstate="firing",namespace="openshift-logging",severity="critical"}'
+        values: '1x60'
+    alert_rule_test:
+      - eval_time: 29m
+        alertname: ElasticsearchNodeDiskWatermarkReachedNotificationSRE
+        exp_alerts: []
+      - eval_time: 31m
+        alertname: ElasticsearchNodeDiskWatermarkReachedNotificationSRE
+        exp_alerts:
+          - exp_labels:
+              severity: Info
+              namespace: openshift-logging
+              send_managed_notification: "true"
+              managed_notification_template: ElasticsearchNodeDiskWatermarkReached
+
+  - name: watermark alert ignores warning severity and pending state
+    interval: 1m
+    input_series:
+      - series: 'ALERTS{alertname="ElasticsearchNodeDiskWatermarkReached",alertstate="firing",namespace="openshift-logging",severity="warning"}'
+        values: '1x60'
+      - series: 'ALERTS{alertname="ElasticsearchNodeDiskWatermarkReached",alertstate="pending",namespace="openshift-logging",severity="critical"}'
+        values: '1x60'
+    alert_rule_test:
+      - eval_time: 45m
+        alertname: ElasticsearchNodeDiskWatermarkReachedNotificationSRE
+        exp_alerts: []
+
+  - name: ElasticsearchDiskSpaceRunningLow firing for 30m
+    interval: 1m
+    input_series:
+      - series: 'ALERTS{alertname="ElasticsearchDiskSpaceRunningLow",alertstate="firing",namespace="openshift-logging",severity="warning"}'
+        values: '1x60'
+    alert_rule_test:
+      - eval_time: 29m
+        alertname: ElasticsearchDiskSpaceRunningLowNotificationSRE
+        exp_alerts: []
+      - eval_time: 31m
+        alertname: ElasticsearchDiskSpaceRunningLowNotificationSRE
+        exp_alerts:
+          - exp_labels:
+              severity: Info
+              namespace: openshift-logging
+              send_managed_notification: "true"
+              managed_notification_template: ElasticsearchDiskSpaceRunningLow
+
+  - name: disk space alert ignores other namespaces and pending state
+    interval: 1m
+    input_series:
+      - series: 'ALERTS{alertname="ElasticsearchDiskSpaceRunningLow",alertstate="firing",namespace="customer-app",severity="warning"}'
+        values: '1x60'
+      - series: 'ALERTS{alertname="ElasticsearchDiskSpaceRunningLow",alertstate="pending",namespace="openshift-logging",severity="warning"}'
+        values: '1x60'
+    alert_rule_test:
+      - eval_time: 45m
+        alertname: ElasticsearchDiskSpaceRunningLowNotificationSRE
+        exp_alerts: []
+
+  - name: ElasticsearchClusterNotHealthy critical alert firing for 10m
+    interval: 1m
+    input_series:
+      - series: 'ALERTS{alertname="ElasticsearchClusterNotHealthy",alertstate="firing",namespace="openshift-logging",severity="critical"}'
+        values: '1x30'
+    alert_rule_test:
+      - eval_time: 9m
+        alertname: ElasticsearchClusterNotHealthyNotificationSRE
+        exp_alerts: []
+      - eval_time: 11m
+        alertname: ElasticsearchClusterNotHealthyNotificationSRE
+        exp_alerts:
+          - exp_labels:
+              severity: Info
+              namespace: openshift-logging
+              send_managed_notification: "true"
+              managed_notification_template: ElasticsearchClusterNotHealthy
+
+  - name: cluster not healthy alert ignores warning severity
+    interval: 1m
+    input_series:
+      - series: 'ALERTS{alertname="ElasticsearchClusterNotHealthy",alertstate="firing",namespace="openshift-logging",severity="warning"}'
+        values: '1x30'
+    alert_rule_test:
+      - eval_time: 15m
+        alertname: ElasticsearchClusterNotHealthyNotificationSRE
+        exp_alerts: []

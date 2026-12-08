@@ -1,0 +1,50 @@
+rule_files:
+  - deploy/sre-prometheus/ocm-agent/obo-monitoring/100-ec2nodeclass-not-ready.PrometheusRule.yaml
+
+evaluation_interval: 1m
+
+tests:
+  - name: ec2nodeclass not ready for longer than 5m
+    interval: 1m
+    input_series:
+      - series: 'operator_ec2nodeclass_status_condition_current_status_seconds{_id="cluster-a",name="default",namespace="clusters-a",type="Ready",status="False"}'
+        values: '400x20'
+    alert_rule_test:
+      - eval_time: 4m
+        alertname: OpenshiftEC2NodeClassNotReadyFleetNotification
+        exp_alerts: []
+      - eval_time: 6m
+        alertname: OpenshiftEC2NodeClassNotReadyFleetNotification
+        exp_alerts:
+          - exp_labels:
+              severity: info
+              send_managed_notification: "true"
+              managed_notification_template: ec2nodeclass-not-ready
+              namespace: clusters-a
+              _id: cluster-a
+              name: default
+              type: Ready
+              status: "False"
+            exp_annotations:
+              description: OpenshiftEC2NodeClass default has been in a non-Ready state for more than 5 minutes.
+              runbook_url: https://github.com/openshift/ops-sop/blob/master/hypershift/alerts/OpenshiftEC2NodeClassNotReady.md
+              summary: OpenshiftEC2NodeClass not ready.
+
+  - name: suppressed cluster, Ready status and other condition types do not fire
+    interval: 1m
+    input_series:
+      # Suppressed cluster
+      - series: 'operator_ec2nodeclass_status_condition_current_status_seconds{_id="cluster-b",name="default",namespace="clusters-b",type="Ready",status="False"}'
+        values: '400x20'
+      - series: 'sre:hcp:alerts_suppressed{_id="cluster-b"}'
+        values: '1x20'
+      # Ready
+      - series: 'operator_ec2nodeclass_status_condition_current_status_seconds{_id="cluster-c",name="default",namespace="clusters-c",type="Ready",status="True"}'
+        values: '400x20'
+      # Other condition type
+      - series: 'operator_ec2nodeclass_status_condition_current_status_seconds{_id="cluster-d",name="default",namespace="clusters-d",type="SubnetsReady",status="False"}'
+        values: '400x20'
+    alert_rule_test:
+      - eval_time: 10m
+        alertname: OpenshiftEC2NodeClassNotReadyFleetNotification
+        exp_alerts: []

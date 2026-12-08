@@ -1,0 +1,48 @@
+rule_files:
+  - deploy/sre-prometheus/ocm-agent/obo-monitoring/100-audit-webhook-cloud-watch-errors.PrometheusRule.yaml
+
+evaluation_interval: 1m
+
+tests:
+  - name: resend failure counter keeps increasing for longer than 1m
+    interval: 1m
+    input_series:
+      - series: 'splunkforwarder_audit_filter_cloudwatch_put_log_errors_total{error_code="invalidparameterexception_resent_failed",namespace="openshift-audit-webhook",mc_name="mc-1",_mc_id="mcid1",sector="sector-1",region="us-east-1",env="production",source="audit-webhook",_id="cluster-id-1"}'
+        values: '0+1x20'
+    alert_rule_test:
+      # The rate is above 0 from 1m, so "for: 1m" ends at 2m.
+      - eval_time: 1m
+        alertname: AuditWebhookErrorPuttingMinimizedCloudwatchLog
+        exp_alerts: []
+      - eval_time: 3m
+        alertname: AuditWebhookErrorPuttingMinimizedCloudwatchLog
+        exp_alerts:
+          - exp_labels:
+              severity: info
+              send_managed_notification: "true"
+              managed_notification_template: audit-webhook-error-putting-minimized-cloudwatch-log
+              namespace: openshift-audit-webhook
+              mc_name: mc-1
+              _mc_id: mcid1
+              sector: sector-1
+              region: us-east-1
+              env: production
+              source: audit-webhook
+              _id: cluster-id-1
+            exp_annotations:
+              description: "The audit webhook failed to put a minimized event to cloudwatch in openshift-audit-webhook."
+              summary: "Audit webhook cloudwatch PutEvents failed for a minimized event"
+
+  - name: error code without the suffix, other error codes and a flat counter do not fire
+    interval: 1m
+    input_series:
+      - series: 'splunkforwarder_audit_filter_cloudwatch_put_log_errors_total{error_code="invalidparameterexception",namespace="openshift-audit-webhook",_id="cluster-id-1"}'
+        values: '0+1x20'
+      - series: 'splunkforwarder_audit_filter_cloudwatch_put_log_errors_total{error_code="throttlingexception",namespace="openshift-audit-webhook",_id="cluster-id-2"}'
+        values: '0+1x20'
+      - series: 'splunkforwarder_audit_filter_cloudwatch_put_log_errors_total{error_code="invalidparameterexception_resent_failed",namespace="openshift-audit-webhook",_id="cluster-id-3"}'
+        values: '5x20'
+    alert_rule_test:
+      - eval_time: 10m
+        alertname: AuditWebhookErrorPuttingMinimizedCloudwatchLog
+        exp_alerts: []

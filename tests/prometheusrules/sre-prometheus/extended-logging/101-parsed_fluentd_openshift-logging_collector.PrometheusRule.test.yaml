@@ -1,0 +1,223 @@
+rule_files:
+  - deploy/sre-prometheus/extended-logging/101-parsed_fluentd_openshift-logging_collector.PrometheusRule.yaml
+
+evaluation_interval: 1m
+
+tests:
+  # ---------- FluentdNodeDownSRE ----------
+  - name: no collector up series for 10m
+    interval: 1m
+    input_series:
+      - series: 'up{job="other",instance="a:1"}'
+        values: '1x30'
+    alert_rule_test:
+      - eval_time: 9m
+        alertname: FluentdNodeDownSRE
+        exp_alerts: []
+      - eval_time: 11m
+        alertname: FluentdNodeDownSRE
+        exp_alerts:
+          - exp_labels:
+              service: fluentd
+              severity: critical
+              namespace: openshift-logging
+            exp_annotations:
+              message: "Prometheus could not scrape fluentd or vector pods  for more than 10m."
+              summary: Fluentd cannot be scraped
+
+  - name: collector pods up does not fire
+    interval: 1m
+    input_series:
+      - series: 'up{job="collector",instance="a:1"}'
+        values: '1x30'
+    alert_rule_test:
+      - eval_time: 15m
+        alertname: FluentdNodeDownSRE
+        exp_alerts: []
+
+  # ---------- FluentdQueueLengthIncreasingSRE ----------
+  - name: fluentd buffer queue grows for 1h
+    interval: 1m
+    input_series:
+      - series: 'kube_pod_start_time{pod="fluentd-abc",namespace="openshift-logging"}'
+        values: '0x140'
+      - series: 'fluentd_output_status_buffer_queue_length{hostname="fluentd-abc",instance="10.0.0.1:24231"}'
+        values: '0+1x140'
+    alert_rule_test:
+      # Pod is older than 1h from 61m, so "for: 1h" ends at 121m.
+      - eval_time: 120m
+        alertname: FluentdQueueLengthIncreasingSRE
+        exp_alerts: []
+      - eval_time: 123m
+        alertname: FluentdQueueLengthIncreasingSRE
+        exp_alerts:
+          - exp_labels:
+              pod: fluentd-abc
+              service: fluentd
+              severity: error
+              namespace: openshift-logging
+            exp_annotations:
+              message: "For the last hour, fluentd  average buffer queue length has increased continuously."
+              summary: Fluentd unable to keep up with traffic over time.
+
+  - name: fluentd buffer queue flat does not fire
+    interval: 1m
+    input_series:
+      - series: 'kube_pod_start_time{pod="fluentd-abc",namespace="openshift-logging"}'
+        values: '0x140'
+      - series: 'fluentd_output_status_buffer_queue_length{hostname="fluentd-abc",instance="10.0.0.1:24231"}'
+        values: '5x140'
+    alert_rule_test:
+      - eval_time: 123m
+        alertname: FluentdQueueLengthIncreasingSRE
+        exp_alerts: []
+
+  # ---------- VectorDiskBufferUsageSRE ----------
+  - name: vector disk buffer above 15% of /var for 5m
+    interval: 1m
+    input_series:
+      - series: 'vector_buffer_byte_size{component_kind="sink",buffer_type="disk",hostname="node1"}'
+        values: '200x30'
+      - series: 'node_filesystem_size_bytes{mountpoint="/var",instance="node1"}'
+        values: '1000x30'
+    alert_rule_test:
+      - eval_time: 4m
+        alertname: VectorDiskBufferUsageSRE
+        exp_alerts: []
+      - eval_time: 6m
+        alertname: VectorDiskBufferUsageSRE
+        exp_alerts:
+          - exp_labels:
+              hostname: node1
+              instance: node1
+              service: collector
+              severity: Warning
+              namespace: openshift-logging
+            exp_annotations:
+              description: "Grandfathered openshift-logging collectors potentially consuming too much node disk, 20% "
+              summary: Detected consuming too much node disk on $labels.hostname host
+
+  - name: vector disk buffer at 15% does not fire
+    interval: 1m
+    input_series:
+      - series: 'vector_buffer_byte_size{component_kind="sink",buffer_type="disk",hostname="node1"}'
+        values: '150x30'
+      - series: 'node_filesystem_size_bytes{mountpoint="/var",instance="node1"}'
+        values: '1000x30'
+    alert_rule_test:
+      - eval_time: 10m
+        alertname: VectorDiskBufferUsageSRE
+        exp_alerts: []
+
+  - name: vector memory buffer does not fire
+    interval: 1m
+    input_series:
+      - series: 'vector_buffer_byte_size{component_kind="sink",buffer_type="memory",hostname="node1"}'
+        values: '900x30'
+      - series: 'node_filesystem_size_bytes{mountpoint="/var",instance="node1"}'
+        values: '1000x30'
+    alert_rule_test:
+      - eval_time: 10m
+        alertname: VectorDiskBufferUsageSRE
+        exp_alerts: []
+
+  # ---------- FluentDHighErrorRateSRE and FluentDVeryHighErrorRateSRE ----------
+  - name: fluentd error rate of 20% for 15m fires only the warning
+    interval: 1m
+    input_series:
+      - series: 'fluentd_output_status_num_errors{instance="10.0.0.1:24231",type="elasticsearch"}'
+        values: '0+2x40'
+      - series: 'fluentd_output_status_emit_records{instance="10.0.0.1:24231",type="elasticsearch"}'
+        values: '0+10x40'
+    alert_rule_test:
+      - eval_time: 15m
+        alertname: FluentDHighErrorRateSRE
+        exp_alerts: []
+      - eval_time: 18m
+        alertname: FluentDHighErrorRateSRE
+        exp_alerts:
+          - exp_labels:
+              instance: 10.0.0.1:24231
+              severity: warning
+              namespace: openshift-logging
+            exp_annotations:
+              message: "20% of records have resulted in an error by fluentd 10.0.0.1:24231."
+              summary: FluentD output errors are high
+      - eval_time: 18m
+        alertname: FluentDVeryHighErrorRateSRE
+        exp_alerts: []
+
+  - name: fluentd error rate of 37.5% for 15m fires both
+    interval: 1m
+    input_series:
+      - series: 'fluentd_output_status_num_errors{instance="10.0.0.1:24231",type="elasticsearch"}'
+        values: '0+3x40'
+      - series: 'fluentd_output_status_emit_records{instance="10.0.0.1:24231",type="elasticsearch"}'
+        values: '0+8x40'
+    alert_rule_test:
+      - eval_time: 15m
+        alertname: FluentDVeryHighErrorRateSRE
+        exp_alerts: []
+      - eval_time: 18m
+        alertname: FluentDVeryHighErrorRateSRE
+        exp_alerts:
+          - exp_labels:
+              instance: 10.0.0.1:24231
+              severity: critical
+              namespace: openshift-logging
+            exp_annotations:
+              message: "37.5% of records have resulted in an error by fluentd 10.0.0.1:24231."
+              summary: FluentD output errors are very high
+
+  - name: fluentd error rate of 10% does not fire
+    interval: 1m
+    input_series:
+      - series: 'fluentd_output_status_num_errors{instance="10.0.0.1:24231",type="elasticsearch"}'
+        values: '0+1x40'
+      - series: 'fluentd_output_status_emit_records{instance="10.0.0.1:24231",type="elasticsearch"}'
+        values: '0+10x40'
+    alert_rule_test:
+      - eval_time: 20m
+        alertname: FluentDHighErrorRateSRE
+        exp_alerts: []
+      - eval_time: 20m
+        alertname: FluentDVeryHighErrorRateSRE
+        exp_alerts: []
+
+  # ---------- CollectorHigh403ForbiddenResponseRateSRE ----------
+  - name: 20% of sink responses are 403 for 5m
+    interval: 1m
+    input_series:
+      - series: 'vector_http_client_responses_total{component_kind="sink",status="403",component_id="loki_out",app_kubernetes_io_instance="collector",namespace="openshift-logging"}'
+        values: '0+2x30'
+      - series: 'vector_http_client_responses_total{component_kind="sink",status="200",component_id="loki_out",app_kubernetes_io_instance="collector",namespace="openshift-logging"}'
+        values: '0+8x30'
+    alert_rule_test:
+      - eval_time: 5m
+        alertname: CollectorHigh403ForbiddenResponseRateSRE
+        exp_alerts: []
+      - eval_time: 8m
+        alertname: CollectorHigh403ForbiddenResponseRateSRE
+        exp_alerts:
+          - exp_labels:
+              component_id: loki_out
+              app_kubernetes_io_instance: collector
+              service: collector
+              severity: critical
+              namespace: openshift-logging
+            exp_annotations:
+              description: 'Grandfathered openshift-logging high rate of "HTTP 403 Forbidden" responses detected for collector "collector" in namespace openshift-logging for output "loki_out". The rate of 403 responses is 20.00% over the last 2 minutes, persisting for more than 5 minutes. This could indicate an authorization issue.'
+              runbook_url: https://github.com/openshift/runbooks/blob/master/alerts/cluster-logging-operator/CollectorHigh403ForbiddenResponseRate.md
+              summary: 'At least 10% of sent requests responded with "HTTP 403 Forbidden" for collector "collector" in namespace openshift-logging for output "loki_out"'
+
+  - name: 5% of sink responses are 403 does not fire
+    interval: 1m
+    input_series:
+      - series: 'vector_http_client_responses_total{component_kind="sink",status="403",component_id="loki_out",app_kubernetes_io_instance="collector",namespace="openshift-logging"}'
+        values: '0+1x30'
+      - series: 'vector_http_client_responses_total{component_kind="sink",status="200",component_id="loki_out",app_kubernetes_io_instance="collector",namespace="openshift-logging"}'
+        values: '0+19x30'
+    alert_rule_test:
+      - eval_time: 15m
+        alertname: CollectorHigh403ForbiddenResponseRateSRE
+        exp_alerts: []

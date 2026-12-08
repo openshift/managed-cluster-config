@@ -1,0 +1,154 @@
+rule_files:
+  - deploy/sre-prometheus/ocm-agent/obo-monitoring/100-proxy-ca-validation.PrometheusRule.yaml
+
+evaluation_interval: 1m
+
+tests:
+  # ---------- AdditionalTrustBundleCAInvalidFleetNotification ----------
+  - name: trust bundle validation failure for 5m
+    interval: 1m
+    input_series:
+      - series: 'cluster_operator_conditions{job="cluster-version-operator",name="network",condition="Degraded",reason="TrustBundleValidationFailure",namespace="ocm-prod-abc"}'
+        values: '1x30'
+    alert_rule_test:
+      - eval_time: 4m
+        alertname: AdditionalTrustBundleCAInvalidFleetNotification
+        exp_alerts: []
+      - eval_time: 6m
+        alertname: AdditionalTrustBundleCAInvalidFleetNotification
+        exp_alerts:
+          - exp_labels:
+              job: cluster-version-operator
+              name: network
+              condition: Degraded
+              reason: TrustBundleValidationFailure
+              severity: info
+              send_managed_notification: "true"
+              managed_notification_template: additional-trust-bundle-ca-invalid
+              namespace: ocm-prod-abc
+            exp_annotations:
+              description: Cluster proxy CA has failed validation. The Additional Trust Bundle CA certificate must be PEM-encoded X.509.
+              summary: Additional Trust Bundle CA Invalid
+
+  - name: trust bundle failure in a non ocm namespace or with another reason does not fire
+    interval: 1m
+    input_series:
+      - series: 'cluster_operator_conditions{job="cluster-version-operator",name="network",condition="Degraded",reason="TrustBundleValidationFailure",namespace="customer-app"}'
+        values: '1x30'
+      - series: 'cluster_operator_conditions{job="cluster-version-operator",name="network",condition="Degraded",reason="Other",namespace="ocm-prod-abc"}'
+        values: '1x30'
+      - series: 'cluster_operator_conditions{job="cluster-version-operator",name="network",condition="Degraded",reason="TrustBundleValidationFailure",namespace="ocm-prod-def"}'
+        values: '0x30'
+    alert_rule_test:
+      - eval_time: 15m
+        alertname: AdditionalTrustBundleCAInvalidFleetNotification
+        exp_alerts: []
+
+  # ---------- ClusterProxyNetworkDegradedFleetNotification ----------
+  - name: invalid proxy config for 10m
+    interval: 1m
+    input_series:
+      - series: 'cluster_operator_conditions{job="cluster-version-operator",name="network",condition="Degraded",reason="InvalidProxyConfig",namespace="ocm-prod-abc"}'
+        values: '1x30'
+    alert_rule_test:
+      - eval_time: 9m
+        alertname: ClusterProxyNetworkDegradedFleetNotification
+        exp_alerts: []
+      - eval_time: 11m
+        alertname: ClusterProxyNetworkDegradedFleetNotification
+        exp_alerts:
+          - exp_labels:
+              job: cluster-version-operator
+              name: network
+              condition: Degraded
+              reason: InvalidProxyConfig
+              severity: info
+              send_managed_notification: "true"
+              managed_notification_template: cluster-proxy-network-degraded
+              namespace: ocm-prod-abc
+            exp_annotations:
+              description: Cluster proxy is failing network readiness endpoint checks and may be misconfigured or not running.
+              summary: Cluster-wide Proxy failing readiness checks
+
+  - name: invalid proxy config in a non ocm namespace does not fire
+    interval: 1m
+    input_series:
+      - series: 'cluster_operator_conditions{job="cluster-version-operator",name="network",condition="Degraded",reason="InvalidProxyConfig",namespace="customer-app"}'
+        values: '1x30'
+      - series: 'cluster_operator_conditions{job="cluster-version-operator",name="network",condition="Degraded",reason="InvalidProxyConfig",namespace="ocm-prod-def"}'
+        values: '0x30'
+    alert_rule_test:
+      - eval_time: 15m
+        alertname: ClusterProxyNetworkDegradedFleetNotification
+        exp_alerts: []
+
+  # ---------- HyperShiftAdditionalTrustBundleCAExpiringFleetNotification ----------
+  # Expiry timestamp is 864000s (10d) after the test start, so the remaining time at 11m is 863340s.
+  - name: proxy CA expires in under 30d for 10m
+    interval: 1m
+    input_series:
+      - series: 'hypershift_cluster_proxy_ca_expiry_timestamp{exported_namespace="ocm-prod-abc-hc",namespace="hypershift",_id="abc"}'
+        values: '864000x30'
+    alert_rule_test:
+      - eval_time: 9m
+        alertname: HyperShiftAdditionalTrustBundleCAExpiringFleetNotification
+        exp_alerts: []
+      - eval_time: 11m
+        alertname: HyperShiftAdditionalTrustBundleCAExpiringFleetNotification
+        exp_alerts:
+          - exp_labels:
+              exported_namespace: ocm-prod-abc-hc
+              _id: abc
+              severity: info
+              send_managed_notification: "true"
+              managed_notification_template: additional-trust-bundle-ca-expiring
+              namespace: ocm-prod-abc-hc
+            exp_annotations:
+              description: Additional Trust Bundle CA certificate will expire in 9d 23h 49m 0s. Ensure new certificate is provided prior to expiration to avoid cluster degradation and/or unavailability.
+              summary: Additional Trust Bundle CA Expiring
+
+  - name: proxy CA expires in more than 30d or already expired does not fire the expiring alert
+    interval: 1m
+    input_series:
+      - series: 'hypershift_cluster_proxy_ca_expiry_timestamp{exported_namespace="ocm-prod-abc-hc",namespace="hypershift",_id="abc"}'
+        values: '5000000x30'
+      - series: 'hypershift_cluster_proxy_ca_expiry_timestamp{exported_namespace="ocm-prod-def-hc",namespace="hypershift",_id="def"}'
+        values: '0x30'
+    alert_rule_test:
+      - eval_time: 15m
+        alertname: HyperShiftAdditionalTrustBundleCAExpiringFleetNotification
+        exp_alerts: []
+
+  # ---------- HyperShiftAdditionalTrustBundleCAExpiredFleetNotification ----------
+  - name: proxy CA expired for 10m
+    interval: 1m
+    input_series:
+      - series: 'hypershift_cluster_proxy_ca_expiry_timestamp{exported_namespace="ocm-prod-abc-hc",namespace="hypershift",_id="abc"}'
+        values: '0x30'
+    alert_rule_test:
+      - eval_time: 9m
+        alertname: HyperShiftAdditionalTrustBundleCAExpiredFleetNotification
+        exp_alerts: []
+      - eval_time: 11m
+        alertname: HyperShiftAdditionalTrustBundleCAExpiredFleetNotification
+        exp_alerts:
+          - exp_labels:
+              exported_namespace: ocm-prod-abc-hc
+              _id: abc
+              severity: info
+              send_managed_notification: "true"
+              managed_notification_template: additional-trust-bundle-ca-expired
+              namespace: ocm-prod-abc-hc
+            exp_annotations:
+              description: Additional Trust Bundle CA certificate has expired. Ensure new certificate is provided immediately to avoid cluster degradation and/or unavailability.
+              summary: Additional Trust Bundle CA Expired
+
+  - name: proxy CA not yet expired does not fire the expired alert
+    interval: 1m
+    input_series:
+      - series: 'hypershift_cluster_proxy_ca_expiry_timestamp{exported_namespace="ocm-prod-abc-hc",namespace="hypershift",_id="abc"}'
+        values: '5000000x30'
+    alert_rule_test:
+      - eval_time: 15m
+        alertname: HyperShiftAdditionalTrustBundleCAExpiredFleetNotification
+        exp_alerts: []
