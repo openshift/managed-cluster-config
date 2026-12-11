@@ -11,14 +11,19 @@ spec:
   - name: sre-machine-health-check-unterminated-short-circuit-alert
     rules:
     - alert: MachineHealthCheckUnterminatedShortCircuitSRE
-      expr: |
-        min_over_time(mapi_machinehealthcheck_short_circuit[30m]) == 1
+      expr: 'min_over_time(mapi_machinehealthcheck_short_circuit[30m]) == 1
+
+        '
       labels:
         severity: critical
         namespace: '{{ $labels.namespace }}'
       annotations:
-        description: |
-          The number of unhealthy machines has exceeded the `maxUnhealthy` limit
+        description: 'The number of unhealthy machines has exceeded the `maxUnhealthy`
+          limit
+
           for the check, you should check the status of machines in the cluster.
-        summary: machine health check {{ $labels.name }} has stayed disabled
-          by short circuit for 30 minutes
+
+          '
+        summary: machine health check {{ $labels.name }} has stayed disabled by short
+          circuit for 30 minutes
+        runbook_url: https://github.com/openshift/ops-sop/blob/master/v4/alerts/MachineHealthCheckUnterminatedShortCircuitSRE.md

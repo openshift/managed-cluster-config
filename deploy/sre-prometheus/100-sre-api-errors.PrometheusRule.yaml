@@ -13,8 +13,12 @@ spec:
     - alert: SLAUptimeSRE
       annotations:
         message: The API server has had 100 percent request failures for 300 seconds.
-      expr: |
-        (sum(rate(apiserver_request_total{job="apiserver", code=~"(400|5..)"}[5m])) / sum(rate(apiserver_request_total{job="apiserver", code=~"([1-5]..)"}[5m])) >= 1)
+        runbook_url: https://github.com/openshift/ops-sop/blob/master/v4/alerts/SLAUptimeSRE.md
+      expr: '(sum(rate(apiserver_request_total{job="apiserver", code=~"(400|5..)"}[5m]))
+        / sum(rate(apiserver_request_total{job="apiserver", code=~"([1-5]..)"}[5m]))
+        >= 1)
+
+        '
       for: 5m
       labels:
         severity: critical
