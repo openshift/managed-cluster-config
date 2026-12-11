@@ -1,36 +1,34 @@
 rule_files:
-  - deploy/sre-prometheus/management-cluster/100-kubeletconfig-debugging-handlers-enabled.PrometheusRule.yaml
-
+- deploy/sre-prometheus/management-cluster/100-kubeletconfig-debugging-handlers-enabled.PrometheusRule.yaml
 evaluation_interval: 1m
-
 tests:
-  - name: debugging handlers enabled for 60m
-    interval: 1m
-    input_series:
-      - series: 'compliance_monkey_kubeletconfig_debug_handlers_enabled{job="compliance-monkey",instance="10.0.0.1:8080"}'
-        values: '1x80'
-    alert_rule_test:
-      - eval_time: 59m
-        alertname: KubeletDebuggingHandlersEnabledSRE
-        exp_alerts: []
-      - eval_time: 61m
-        alertname: KubeletDebuggingHandlersEnabledSRE
-        exp_alerts:
-          - exp_labels:
-              severity: critical
-              namespace: openshift-compliance-monkey
-              link: "https://github.com/openshift/ops-sop/blob/master/v4/alerts/hypershift/KubeletDebuggingHandlersEnabledSRE.md"
-              job: compliance-monkey
-              instance: "10.0.0.1:8080"
-            exp_annotations:
-              message: Kubelet debugging handlers are enabled on this cluster.
-
-  - name: debugging handlers disabled does not fire
-    interval: 1m
-    input_series:
-      - series: 'compliance_monkey_kubeletconfig_debug_handlers_enabled{job="compliance-monkey",instance="10.0.0.1:8080"}'
-        values: '0x80'
-    alert_rule_test:
-      - eval_time: 70m
-        alertname: KubeletDebuggingHandlersEnabledSRE
-        exp_alerts: []
+- name: debugging handlers enabled for 60m
+  interval: 1m
+  input_series:
+  - series: compliance_monkey_kubeletconfig_debug_handlers_enabled{job="compliance-monkey",instance="10.0.0.1:8080"}
+    values: 1x80
+  alert_rule_test:
+  - eval_time: 59m
+    alertname: KubeletDebuggingHandlersEnabledSRE
+    exp_alerts: []
+  - eval_time: 61m
+    alertname: KubeletDebuggingHandlersEnabledSRE
+    exp_alerts:
+    - exp_labels:
+        severity: critical
+        namespace: openshift-compliance-monkey
+        link: https://github.com/openshift/ops-sop/blob/master/v4/alerts/hypershift/KubeletDebuggingHandlersEnabledSRE.md
+        job: compliance-monkey
+        instance: 10.0.0.1:8080
+      exp_annotations:
+        message: Kubelet debugging handlers are enabled on this cluster.
+        runbook_url: https://github.com/openshift/ops-sop/blob/master/v4/alerts/KubeletDebuggingHandlersEnabledSRE.md
+- name: debugging handlers disabled does not fire
+  interval: 1m
+  input_series:
+  - series: compliance_monkey_kubeletconfig_debug_handlers_enabled{job="compliance-monkey",instance="10.0.0.1:8080"}
+    values: '0x80'
+  alert_rule_test:
+  - eval_time: 70m
+    alertname: KubeletDebuggingHandlersEnabledSRE
+    exp_alerts: []

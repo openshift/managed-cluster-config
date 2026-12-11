@@ -1,86 +1,75 @@
-# PodDisruptionBudgetLimitSRE fires when a PodDisruptionBudget in an
-# openshift-* namespace has fewer healthy pods than it needs for 30 minutes.
-# Some namespaces and two named PodDisruptionBudgets are excluded with
-# "unless", and the exclusion needs a kube_poddisruptionbudget_labels series
-# that matches. The rule sets "namespace" from the series with a template.
 rule_files:
-  - deploy/sre-prometheus/100-sre-podDisruptionBudget.PrometheusRule.yaml
-
+- deploy/sre-prometheus/100-sre-podDisruptionBudget.PrometheusRule.yaml
 evaluation_interval: 1m
-
 tests:
-  - name: below the desired healthy pods for longer than 30m
-    interval: 1m
-    input_series:
-      - series: 'kube_poddisruptionbudget_status_current_healthy{namespace="openshift-example",poddisruptionbudget="example-pdb"}'
-        values: '1x60'
-      - series: 'kube_poddisruptionbudget_status_desired_healthy{namespace="openshift-example",poddisruptionbudget="example-pdb"}'
-        values: '2x60'
-    alert_rule_test:
-      # The condition is true, but "for: 30m" has not passed yet.
-      - eval_time: 29m
-        alertname: PodDisruptionBudgetLimitSRE
-        exp_alerts: []
-      - eval_time: 31m
-        alertname: PodDisruptionBudgetLimitSRE
-        exp_alerts:
-          - exp_labels:
-              severity: critical
-              namespace: openshift-example
-              poddisruptionbudget: example-pdb
-            exp_annotations:
-              message: "Pod disruption budget openshift-example/example-pdb is below the minimum disruptions allowed level. Current number of healthy pods is less than desired healthy pods."
-
-  - name: healthy pods equal to the desired healthy pods does not fire
-    interval: 1m
-    input_series:
-      - series: 'kube_poddisruptionbudget_status_current_healthy{namespace="openshift-example",poddisruptionbudget="example-pdb"}'
-        values: '2x60'
-      - series: 'kube_poddisruptionbudget_status_desired_healthy{namespace="openshift-example",poddisruptionbudget="example-pdb"}'
-        values: '2x60'
-    alert_rule_test:
-      - eval_time: 45m
-        alertname: PodDisruptionBudgetLimitSRE
-        exp_alerts: []
-
-  - name: a customer namespace does not fire
-    interval: 1m
-    input_series:
-      - series: 'kube_poddisruptionbudget_status_current_healthy{namespace="customer-app",poddisruptionbudget="example-pdb"}'
-        values: '1x60'
-      - series: 'kube_poddisruptionbudget_status_desired_healthy{namespace="customer-app",poddisruptionbudget="example-pdb"}'
-        values: '2x60'
-    alert_rule_test:
-      - eval_time: 45m
-        alertname: PodDisruptionBudgetLimitSRE
-        exp_alerts: []
-
-  - name: an excluded namespace does not fire
-    interval: 1m
-    input_series:
-      - series: 'kube_poddisruptionbudget_status_current_healthy{namespace="openshift-logging",poddisruptionbudget="example-pdb"}'
-        values: '1x60'
-      - series: 'kube_poddisruptionbudget_status_desired_healthy{namespace="openshift-logging",poddisruptionbudget="example-pdb"}'
-        values: '2x60'
-      # The exclusion matches on this series.
-      - series: 'kube_poddisruptionbudget_labels{namespace="openshift-logging",poddisruptionbudget="example-pdb"}'
-        values: '1x60'
-    alert_rule_test:
-      - eval_time: 45m
-        alertname: PodDisruptionBudgetLimitSRE
-        exp_alerts: []
-
-  - name: an excluded PodDisruptionBudget name does not fire
-    interval: 1m
-    input_series:
-      - series: 'kube_poddisruptionbudget_status_current_healthy{namespace="openshift-cluster-csi-drivers",poddisruptionbudget="aws-efs-csi-driver-controller-pdb"}'
-        values: '1x60'
-      - series: 'kube_poddisruptionbudget_status_desired_healthy{namespace="openshift-cluster-csi-drivers",poddisruptionbudget="aws-efs-csi-driver-controller-pdb"}'
-        values: '2x60'
-      # The exclusion matches on this series.
-      - series: 'kube_poddisruptionbudget_labels{namespace="openshift-cluster-csi-drivers",poddisruptionbudget="aws-efs-csi-driver-controller-pdb"}'
-        values: '1x60'
-    alert_rule_test:
-      - eval_time: 45m
-        alertname: PodDisruptionBudgetLimitSRE
-        exp_alerts: []
+- name: below the desired healthy pods for longer than 30m
+  interval: 1m
+  input_series:
+  - series: kube_poddisruptionbudget_status_current_healthy{namespace="openshift-example",poddisruptionbudget="example-pdb"}
+    values: 1x60
+  - series: kube_poddisruptionbudget_status_desired_healthy{namespace="openshift-example",poddisruptionbudget="example-pdb"}
+    values: 2x60
+  alert_rule_test:
+  - eval_time: 29m
+    alertname: PodDisruptionBudgetLimitSRE
+    exp_alerts: []
+  - eval_time: 31m
+    alertname: PodDisruptionBudgetLimitSRE
+    exp_alerts:
+    - exp_labels:
+        severity: critical
+        namespace: openshift-example
+        poddisruptionbudget: example-pdb
+      exp_annotations:
+        message: Pod disruption budget openshift-example/example-pdb is below the
+          minimum disruptions allowed level. Current number of healthy pods is less
+          than desired healthy pods.
+        runbook_url: https://github.com/openshift/ops-sop/blob/master/v4/alerts/PodDisruptionBudgetLimitSRE.md
+- name: healthy pods equal to the desired healthy pods does not fire
+  interval: 1m
+  input_series:
+  - series: kube_poddisruptionbudget_status_current_healthy{namespace="openshift-example",poddisruptionbudget="example-pdb"}
+    values: 2x60
+  - series: kube_poddisruptionbudget_status_desired_healthy{namespace="openshift-example",poddisruptionbudget="example-pdb"}
+    values: 2x60
+  alert_rule_test:
+  - eval_time: 45m
+    alertname: PodDisruptionBudgetLimitSRE
+    exp_alerts: []
+- name: a customer namespace does not fire
+  interval: 1m
+  input_series:
+  - series: kube_poddisruptionbudget_status_current_healthy{namespace="customer-app",poddisruptionbudget="example-pdb"}
+    values: 1x60
+  - series: kube_poddisruptionbudget_status_desired_healthy{namespace="customer-app",poddisruptionbudget="example-pdb"}
+    values: 2x60
+  alert_rule_test:
+  - eval_time: 45m
+    alertname: PodDisruptionBudgetLimitSRE
+    exp_alerts: []
+- name: an excluded namespace does not fire
+  interval: 1m
+  input_series:
+  - series: kube_poddisruptionbudget_status_current_healthy{namespace="openshift-logging",poddisruptionbudget="example-pdb"}
+    values: 1x60
+  - series: kube_poddisruptionbudget_status_desired_healthy{namespace="openshift-logging",poddisruptionbudget="example-pdb"}
+    values: 2x60
+  - series: kube_poddisruptionbudget_labels{namespace="openshift-logging",poddisruptionbudget="example-pdb"}
+    values: 1x60
+  alert_rule_test:
+  - eval_time: 45m
+    alertname: PodDisruptionBudgetLimitSRE
+    exp_alerts: []
+- name: an excluded PodDisruptionBudget name does not fire
+  interval: 1m
+  input_series:
+  - series: kube_poddisruptionbudget_status_current_healthy{namespace="openshift-cluster-csi-drivers",poddisruptionbudget="aws-efs-csi-driver-controller-pdb"}
+    values: 1x60
+  - series: kube_poddisruptionbudget_status_desired_healthy{namespace="openshift-cluster-csi-drivers",poddisruptionbudget="aws-efs-csi-driver-controller-pdb"}
+    values: 2x60
+  - series: kube_poddisruptionbudget_labels{namespace="openshift-cluster-csi-drivers",poddisruptionbudget="aws-efs-csi-driver-controller-pdb"}
+    values: 1x60
+  alert_rule_test:
+  - eval_time: 45m
+    alertname: PodDisruptionBudgetLimitSRE
+    exp_alerts: []

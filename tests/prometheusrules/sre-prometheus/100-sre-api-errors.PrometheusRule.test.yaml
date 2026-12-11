@@ -1,46 +1,42 @@
 rule_files:
-  - deploy/sre-prometheus/100-sre-api-errors.PrometheusRule.yaml
-
+- deploy/sre-prometheus/100-sre-api-errors.PrometheusRule.yaml
 evaluation_interval: 1m
-
 tests:
-  - name: all API requests fail for 5m
-    interval: 1m
-    input_series:
-      - series: 'apiserver_request_total{job="apiserver",code="500",verb="GET"}'
-        values: '0+10x30'
-    alert_rule_test:
-      # The alert is pending from about 1m, so "for" ends at about 6m.
-      - eval_time: 4m
-        alertname: SLAUptimeSRE
-        exp_alerts: []
-      - eval_time: 8m
-        alertname: SLAUptimeSRE
-        exp_alerts:
-          - exp_labels:
-              severity: critical
-              namespace: openshift-monitoring
-            exp_annotations:
-              message: The API server has had 100 percent request failures for 300 seconds.
-
-  - name: some requests succeed
-    interval: 1m
-    input_series:
-      - series: 'apiserver_request_total{job="apiserver",code="500",verb="GET"}'
-        values: '0+10x30'
-      - series: 'apiserver_request_total{job="apiserver",code="200",verb="GET"}'
-        values: '0+10x30'
-    alert_rule_test:
-      - eval_time: 20m
-        alertname: SLAUptimeSRE
-        exp_alerts: []
-
-  - name: errors from another job are ignored
-    interval: 1m
-    input_series:
-      - series: 'apiserver_request_total{job="other",code="500",verb="GET"}'
-        values: '0+10x30'
-    alert_rule_test:
-      - eval_time: 20m
-        alertname: SLAUptimeSRE
-        exp_alerts: []
+- name: all API requests fail for 5m
+  interval: 1m
+  input_series:
+  - series: apiserver_request_total{job="apiserver",code="500",verb="GET"}
+    values: 0+10x30
+  alert_rule_test:
+  - eval_time: 4m
+    alertname: SLAUptimeSRE
+    exp_alerts: []
+  - eval_time: 8m
+    alertname: SLAUptimeSRE
+    exp_alerts:
+    - exp_labels:
+        severity: critical
+        namespace: openshift-monitoring
+      exp_annotations:
+        message: The API server has had 100 percent request failures for 300 seconds.
+        runbook_url: https://github.com/openshift/ops-sop/blob/master/v4/alerts/SLAUptimeSRE.md
+- name: some requests succeed
+  interval: 1m
+  input_series:
+  - series: apiserver_request_total{job="apiserver",code="500",verb="GET"}
+    values: 0+10x30
+  - series: apiserver_request_total{job="apiserver",code="200",verb="GET"}
+    values: 0+10x30
+  alert_rule_test:
+  - eval_time: 20m
+    alertname: SLAUptimeSRE
+    exp_alerts: []
+- name: errors from another job are ignored
+  interval: 1m
+  input_series:
+  - series: apiserver_request_total{job="other",code="500",verb="GET"}
+    values: 0+10x30
+  alert_rule_test:
+  - eval_time: 20m
+    alertname: SLAUptimeSRE
+    exp_alerts: []
