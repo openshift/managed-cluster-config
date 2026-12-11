@@ -46331,9 +46331,9 @@ objects:
         - name: sre-machine-health-check-unterminated-short-circuit-alert
           rules:
           - alert: MachineHealthCheckUnterminatedShortCircuitSRE
-            expr: 'min_over_time(mapi_machinehealthcheck_short_circuit[30m]) == 1
-
-              '
+            expr: "max by (name, namespace) (\n  mapi_machinehealthcheck_short_circuit{\n\
+              \    namespace=\"openshift-machine-api\"\n  } == 1\n)\n"
+            for: 30m
             labels:
               severity: critical
               namespace: '{{ $labels.namespace }}'
