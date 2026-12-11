@@ -1,173 +1,174 @@
 rule_files:
-  - deploy/sre-prometheus/100-managed-upgrade-operator.PrometheusRule.yaml
-
+- deploy/sre-prometheus/100-managed-upgrade-operator.PrometheusRule.yaml
 evaluation_interval: 1m
-
 tests:
-  - name: UpgradeConfigValidationFailedSRE
-    interval: 1m
-    input_series:
-      - series: 'upgradeoperator_upgradeconfig_validation_failed{job="managed-upgrade-operator-metrics",instance="10.0.0.1:8383"}'
-        values: '1x200'
-      - series: 'upgradeoperator_upgradeconfig_validation_failed{job="other-operator",instance="10.0.0.2:8383"}'
-        values: '0x200'
-    alert_rule_test:
-      - eval_time: 119m
-        alertname: UpgradeConfigValidationFailedSRE
-        exp_alerts: []
-      - eval_time: 121m
-        alertname: UpgradeConfigValidationFailedSRE
-        exp_alerts:
-          - exp_labels:
-              severity: critical
-              namespace: openshift-monitoring
-              job: managed-upgrade-operator-metrics
-              instance: "10.0.0.1:8383"
-            exp_annotations:
-              summary: Upgrade config validation failed
-              description: Upgrade config validation failed
-
-  - name: UpgradeControlPlaneUpgradeTimeoutSRE
-    interval: 1m
-    input_series:
-      - series: 'upgradeoperator_controlplane_timeout{job="managed-upgrade-operator-metrics",version="4.14.5"}'
-        values: '1x60'
-      - series: 'upgradeoperator_controlplane_timeout{job="managed-upgrade-operator-metrics",version="4.14.6"}'
-        values: '0x60'
-    alert_rule_test:
-      - eval_time: 9m
-        alertname: UpgradeControlPlaneUpgradeTimeoutSRE
-        exp_alerts: []
-      - eval_time: 11m
-        alertname: UpgradeControlPlaneUpgradeTimeoutSRE
-        exp_alerts:
-          - exp_labels:
-              severity: critical
-              namespace: openshift-monitoring
-              job: managed-upgrade-operator-metrics
-              version: 4.14.5
-            exp_annotations:
-              summary: Controlplane upgrade timeout for 4.14.5
-              description: controlplane upgrade for 4.14.5 cannot be finished in the given time period
-
-  - name: UpgradeNodeUpgradeTimeoutSRE
-    interval: 1m
-    input_series:
-      - series: 'upgradeoperator_worker_timeout{job="managed-upgrade-operator-metrics",version="4.14.5"}'
-        values: '1x60'
-      - series: 'upgradeoperator_worker_timeout{job="managed-upgrade-operator-metrics",version="4.14.6"}'
-        values: '0x60'
-    alert_rule_test:
-      - eval_time: 9m
-        alertname: UpgradeNodeUpgradeTimeoutSRE
-        exp_alerts: []
-      - eval_time: 11m
-        alertname: UpgradeNodeUpgradeTimeoutSRE
-        exp_alerts:
-          - exp_labels:
-              severity: critical
-              namespace: openshift-monitoring
-              job: managed-upgrade-operator-metrics
-              version: 4.14.5
-            exp_annotations:
-              summary: Nodes upgrade timeout for 4.14.5
-              description: nodes upgrade for 4.14.5 cannot be finished after the silence expired
-
-  - name: UpgradeNodeDrainFailedSRE
-    interval: 1m
-    input_series:
-      - series: 'upgradeoperator_node_drain_timeout{job="managed-upgrade-operator-metrics",node="worker-0"}'
-        values: '1x60'
-      - series: 'upgradeoperator_node_drain_timeout{job="managed-upgrade-operator-metrics",node="worker-1"}'
-        values: '0x60'
-    alert_rule_test:
-      - eval_time: 9m
-        alertname: UpgradeNodeDrainFailedSRE
-        exp_alerts: []
-      - eval_time: 11m
-        alertname: UpgradeNodeDrainFailedSRE
-        exp_alerts:
-          - exp_labels:
-              severity: critical
-              namespace: openshift-monitoring
-              job: managed-upgrade-operator-metrics
-              node: worker-0
-            exp_annotations:
-              summary: Node drain failed in the given time period which is not caused by the PDB
-              description: node drain takes too long and cannot be finished in the given time period during cluster upgrade
-
-  - name: UpgradeConfigSyncFailureOver4HrSRE sync timestamp is older than 4h
-    interval: 1m
-    input_series:
-      # The sync timestamp never changes, so it is 0 (the start of the test).
-      - series: 'upgradeoperator_upgradeconfig_sync_timestamp{job="managed-upgrade-operator-metrics"}'
-        values: '0x300'
-    alert_rule_test:
-      # time() - 0 > 14400 is true from 241m. "for: 2m" ends at 243m.
-      - eval_time: 242m
-        alertname: UpgradeConfigSyncFailureOver4HrSRE
-        exp_alerts: []
-      - eval_time: 244m
-        alertname: UpgradeConfigSyncFailureOver4HrSRE
-        exp_alerts:
-          - exp_labels:
-              severity: critical
-              namespace: openshift-monitoring
-              job: managed-upgrade-operator-metrics
-            exp_annotations:
-              summary: UpgradeConfig has not successfully synced in 4 hours.
-              description: This clusters UpgradeConfig has not been synced in 4 hours and may be out of date
-
-  - name: UpgradeConfigSyncFailureOver4HrSRE metric is absent
-    interval: 1m
-    input_series:
-      - series: 'unrelated_metric{job="x"}'
-        values: '1x30'
-    alert_rule_test:
-      - eval_time: 1m
-        alertname: UpgradeConfigSyncFailureOver4HrSRE
-        exp_alerts: []
-      - eval_time: 4m
-        alertname: UpgradeConfigSyncFailureOver4HrSRE
-        exp_alerts:
-          - exp_labels:
-              severity: critical
-              namespace: openshift-monitoring
-            exp_annotations:
-              summary: UpgradeConfig has not successfully synced in 4 hours.
-              description: This clusters UpgradeConfig has not been synced in 4 hours and may be out of date
-
-  - name: UpgradeConfigSyncFailureOver4HrSRE recent sync does not fire
-    interval: 1m
-    input_series:
-      # The timestamp follows the clock, so the age is always 0.
-      - series: 'upgradeoperator_upgradeconfig_sync_timestamp{job="managed-upgrade-operator-metrics"}'
-        values: '0+60x300'
-    alert_rule_test:
-      - eval_time: 250m
-        alertname: UpgradeConfigSyncFailureOver4HrSRE
-        exp_alerts: []
-
-  - name: UpgradeStateNotificationFailureSRE
-    interval: 1m
-    input_series:
-      - series: 'upgrade_notification_failed{job="managed-upgrade-operator-metrics",event="started"}'
-        values: '1x60'
-      - series: 'upgrade_notification_failed{job="managed-upgrade-operator-metrics",event="completed"}'
-        values: '0x60'
-    alert_rule_test:
-      - eval_time: 29m
-        alertname: UpgradeStateNotificationFailureSRE
-        exp_alerts: []
-      - eval_time: 31m
-        alertname: UpgradeStateNotificationFailureSRE
-        exp_alerts:
-          - exp_labels:
-              severity: critical
-              namespace: openshift-monitoring
-              job: managed-upgrade-operator-metrics
-              event: started
-            exp_annotations:
-              summary: Cluster failed to notify started
-              description: Cluster has not able to notify started state for more than 30 minutes
-              runbook_url: https://github.com/openshift/ops-sop/blob/master/v4/alerts/UpgradeStateNotificationFailureSRE.md
+- name: UpgradeConfigValidationFailedSRE
+  interval: 1m
+  input_series:
+  - series: upgradeoperator_upgradeconfig_validation_failed{job="managed-upgrade-operator-metrics",instance="10.0.0.1:8383"}
+    values: 1x200
+  - series: upgradeoperator_upgradeconfig_validation_failed{job="other-operator",instance="10.0.0.2:8383"}
+    values: '0x200'
+  alert_rule_test:
+  - eval_time: 119m
+    alertname: UpgradeConfigValidationFailedSRE
+    exp_alerts: []
+  - eval_time: 121m
+    alertname: UpgradeConfigValidationFailedSRE
+    exp_alerts:
+    - exp_labels:
+        severity: critical
+        namespace: openshift-monitoring
+        job: managed-upgrade-operator-metrics
+        instance: 10.0.0.1:8383
+      exp_annotations:
+        summary: Upgrade config validation failed
+        description: Upgrade config validation failed
+        runbook_url: https://github.com/openshift/ops-sop/blob/master/v4/alerts/UpgradeConfigValidationFailedSRE.md
+- name: UpgradeControlPlaneUpgradeTimeoutSRE
+  interval: 1m
+  input_series:
+  - series: upgradeoperator_controlplane_timeout{job="managed-upgrade-operator-metrics",version="4.14.5"}
+    values: 1x60
+  - series: upgradeoperator_controlplane_timeout{job="managed-upgrade-operator-metrics",version="4.14.6"}
+    values: '0x60'
+  alert_rule_test:
+  - eval_time: 9m
+    alertname: UpgradeControlPlaneUpgradeTimeoutSRE
+    exp_alerts: []
+  - eval_time: 11m
+    alertname: UpgradeControlPlaneUpgradeTimeoutSRE
+    exp_alerts:
+    - exp_labels:
+        severity: critical
+        namespace: openshift-monitoring
+        job: managed-upgrade-operator-metrics
+        version: 4.14.5
+      exp_annotations:
+        summary: Controlplane upgrade timeout for 4.14.5
+        description: controlplane upgrade for 4.14.5 cannot be finished in the given
+          time period
+        runbook_url: https://github.com/openshift/ops-sop/blob/master/v4/alerts/UpgradeControlPlaneUpgradeTimeoutSRE.md
+- name: UpgradeNodeUpgradeTimeoutSRE
+  interval: 1m
+  input_series:
+  - series: upgradeoperator_worker_timeout{job="managed-upgrade-operator-metrics",version="4.14.5"}
+    values: 1x60
+  - series: upgradeoperator_worker_timeout{job="managed-upgrade-operator-metrics",version="4.14.6"}
+    values: '0x60'
+  alert_rule_test:
+  - eval_time: 9m
+    alertname: UpgradeNodeUpgradeTimeoutSRE
+    exp_alerts: []
+  - eval_time: 11m
+    alertname: UpgradeNodeUpgradeTimeoutSRE
+    exp_alerts:
+    - exp_labels:
+        severity: critical
+        namespace: openshift-monitoring
+        job: managed-upgrade-operator-metrics
+        version: 4.14.5
+      exp_annotations:
+        summary: Nodes upgrade timeout for 4.14.5
+        description: nodes upgrade for 4.14.5 cannot be finished after the silence
+          expired
+        runbook_url: https://github.com/openshift/ops-sop/blob/master/v4/alerts/UpgradeNodeUpgradeTimeoutSRE.md
+- name: UpgradeNodeDrainFailedSRE
+  interval: 1m
+  input_series:
+  - series: upgradeoperator_node_drain_timeout{job="managed-upgrade-operator-metrics",node="worker-0"}
+    values: 1x60
+  - series: upgradeoperator_node_drain_timeout{job="managed-upgrade-operator-metrics",node="worker-1"}
+    values: '0x60'
+  alert_rule_test:
+  - eval_time: 9m
+    alertname: UpgradeNodeDrainFailedSRE
+    exp_alerts: []
+  - eval_time: 11m
+    alertname: UpgradeNodeDrainFailedSRE
+    exp_alerts:
+    - exp_labels:
+        severity: critical
+        namespace: openshift-monitoring
+        job: managed-upgrade-operator-metrics
+        node: worker-0
+      exp_annotations:
+        summary: Node drain failed in the given time period which is not caused by
+          the PDB
+        description: node drain takes too long and cannot be finished in the given
+          time period during cluster upgrade
+        runbook_url: https://github.com/openshift/ops-sop/blob/master/v4/alerts/UpgradeNodeDrainFailedSRE.md
+- name: UpgradeConfigSyncFailureOver4HrSRE sync timestamp is older than 4h
+  interval: 1m
+  input_series:
+  - series: upgradeoperator_upgradeconfig_sync_timestamp{job="managed-upgrade-operator-metrics"}
+    values: '0x300'
+  alert_rule_test:
+  - eval_time: 242m
+    alertname: UpgradeConfigSyncFailureOver4HrSRE
+    exp_alerts: []
+  - eval_time: 244m
+    alertname: UpgradeConfigSyncFailureOver4HrSRE
+    exp_alerts:
+    - exp_labels:
+        severity: critical
+        namespace: openshift-monitoring
+        job: managed-upgrade-operator-metrics
+      exp_annotations:
+        summary: UpgradeConfig has not successfully synced in 4 hours.
+        description: This clusters UpgradeConfig has not been synced in 4 hours and
+          may be out of date
+        runbook_url: https://github.com/openshift/ops-sop/blob/master/v4/alerts/UpgradeConfigSyncFailureOver4HrSRE.md
+- name: UpgradeConfigSyncFailureOver4HrSRE metric is absent
+  interval: 1m
+  input_series:
+  - series: unrelated_metric{job="x"}
+    values: 1x30
+  alert_rule_test:
+  - eval_time: 1m
+    alertname: UpgradeConfigSyncFailureOver4HrSRE
+    exp_alerts: []
+  - eval_time: 4m
+    alertname: UpgradeConfigSyncFailureOver4HrSRE
+    exp_alerts:
+    - exp_labels:
+        severity: critical
+        namespace: openshift-monitoring
+      exp_annotations:
+        summary: UpgradeConfig has not successfully synced in 4 hours.
+        description: This clusters UpgradeConfig has not been synced in 4 hours and
+          may be out of date
+        runbook_url: https://github.com/openshift/ops-sop/blob/master/v4/alerts/UpgradeConfigSyncFailureOver4HrSRE.md
+- name: UpgradeConfigSyncFailureOver4HrSRE recent sync does not fire
+  interval: 1m
+  input_series:
+  - series: upgradeoperator_upgradeconfig_sync_timestamp{job="managed-upgrade-operator-metrics"}
+    values: 0+60x300
+  alert_rule_test:
+  - eval_time: 250m
+    alertname: UpgradeConfigSyncFailureOver4HrSRE
+    exp_alerts: []
+- name: UpgradeStateNotificationFailureSRE
+  interval: 1m
+  input_series:
+  - series: upgrade_notification_failed{job="managed-upgrade-operator-metrics",event="started"}
+    values: 1x60
+  - series: upgrade_notification_failed{job="managed-upgrade-operator-metrics",event="completed"}
+    values: '0x60'
+  alert_rule_test:
+  - eval_time: 29m
+    alertname: UpgradeStateNotificationFailureSRE
+    exp_alerts: []
+  - eval_time: 31m
+    alertname: UpgradeStateNotificationFailureSRE
+    exp_alerts:
+    - exp_labels:
+        severity: critical
+        namespace: openshift-monitoring
+        job: managed-upgrade-operator-metrics
+        event: started
+      exp_annotations:
+        summary: Cluster failed to notify started
+        description: Cluster has not able to notify started state for more than 30
+          minutes
+        runbook_url: https://github.com/openshift/ops-sop/blob/master/v4/alerts/UpgradeStateNotificationFailureSRE.md

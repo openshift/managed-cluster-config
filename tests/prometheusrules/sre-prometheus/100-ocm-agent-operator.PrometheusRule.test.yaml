@@ -1,112 +1,108 @@
 rule_files:
-  - deploy/sre-prometheus/100-ocm-agent-operator.PrometheusRule.yaml
-
+- deploy/sre-prometheus/100-ocm-agent-operator.PrometheusRule.yaml
 evaluation_interval: 1m
-
 tests:
-  - name: response failure for service_logs for 60m
-    interval: 1m
-    input_series:
-      - series: 'ocm_agent_response_failure{ocm_service="service_logs",namespace="openshift-ocm-agent-operator",job="ocm-agent-metrics",service="ocm-agent-metrics"}'
-        values: '1x100'
-      - series: 'ocm_agent_response_failure{ocm_service="clusters_mgmt",namespace="openshift-ocm-agent-operator",job="ocm-agent-metrics",service="ocm-agent-metrics"}'
-        values: '1x100'
-    alert_rule_test:
-      - eval_time: 59m
-        alertname: OCMAgentResponseFailureServiceLogsSRE
-        exp_alerts: []
-      - eval_time: 61m
-        alertname: OCMAgentResponseFailureServiceLogsSRE
-        exp_alerts:
-          - exp_labels:
-              severity: critical
-              namespace: openshift-monitoring
-              ocm_service: service_logs
-              job: ocm-agent-metrics
-              service: ocm-agent-metrics
-              link: "https://github.com/openshift/ops-sop/blob/master/v4/alerts/OCMAgentResponseFailureServiceLogsSRE.md"
-            exp_annotations:
-              message: OCM Agent has failed to receive a response from the service_logs service for 60 minutes.
-
-  - name: response failure cleared does not fire
-    interval: 1m
-    input_series:
-      - series: 'ocm_agent_response_failure{ocm_service="service_logs",namespace="openshift-ocm-agent-operator",job="ocm-agent-metrics",service="ocm-agent-metrics"}'
-        values: '1x30 0x70'
-    alert_rule_test:
-      - eval_time: 90m
-        alertname: OCMAgentResponseFailureServiceLogsSRE
-        exp_alerts: []
-
-  - name: operator pull secret invalid for 15m
-    interval: 1m
-    input_series:
-      - series: 'ocm_agent_operator_pull_secret_invalid{namespace="openshift-ocm-agent-operator",job="ocm-agent-operator-metrics",service="ocm-agent-operator-metrics"}'
-        values: '1x40'
-      - series: 'ocm_agent_operator_pull_secret_invalid{namespace="other",job="ocm-agent-operator-metrics",service="x"}'
-        values: '0x40'
-    alert_rule_test:
-      - eval_time: 14m
-        alertname: OCMAgentOperatorPullSecretInvalidSRE
-        exp_alerts: []
-      - eval_time: 16m
-        alertname: OCMAgentOperatorPullSecretInvalidSRE
-        exp_alerts:
-          - exp_labels:
-              severity: warning
-              namespace: openshift-monitoring
-              job: ocm-agent-operator-metrics
-              service: ocm-agent-operator-metrics
-              link: "https://github.com/openshift/ops-sop/blob/master/v4/alerts/OCMAgentResponseFailureServiceLogsSRE.md#verify-cluster-pull-secrets"
-            exp_annotations:
-              message: OCM Agent Operator cannot retrieve or parse the cluster's `cloud.openshift.com` pull secret.
-
-  - name: agent pull secret invalid for 15m
-    interval: 1m
-    input_series:
-      - series: 'ocm_agent_pull_secret_invalid{namespace="openshift-ocm-agent-operator",job="ocm-agent-metrics",service="ocm-agent-metrics"}'
-        values: '1x40'
-      - series: 'ocm_agent_pull_secret_invalid{namespace="other",job="ocm-agent-metrics",service="x"}'
-        values: '0x40'
-    alert_rule_test:
-      - eval_time: 14m
-        alertname: OCMAgentPullSecretInvalidSRE
-        exp_alerts: []
-      - eval_time: 16m
-        alertname: OCMAgentPullSecretInvalidSRE
-        exp_alerts:
-          - exp_labels:
-              severity: warning
-              namespace: openshift-monitoring
-              job: ocm-agent-metrics
-              service: ocm-agent-metrics
-              link: "https://github.com/openshift/ops-sop/blob/master/v4/alerts/OCMAgentResponseFailureServiceLogsSRE.md#verify-cluster-pull-secrets"
-            exp_annotations:
-              message: OCM Agent pull secret auth token is not valid.
-
-  - name: more than 10 service logs sent in 3d
-    interval: 1h
-    input_series:
-      - series: 'ocm_agent_service_log_sent_total{namespace="openshift-ocm-agent-operator",job="ocm-agent-metrics"}'
-        values: '0+1x100'
-    alert_rule_test:
-      - eval_time: 100h
-        alertname: OCMAgentServiceLogsSentExceedingLimit
-        exp_alerts:
-          - exp_labels:
-              severity: warning
-              namespace: openshift-monitoring
-              link: "https://github.com/openshift/ops-sop/blob/master/v4/alerts/OCMAgentServiceLogsSentExceedingLimit.md"
-            exp_annotations:
-              message: OCM Agent has sent an excessive number of service logs, potentially indicating an issue. Immediate investigation may be required.
-
-  - name: a few service logs in 3d do not fire
-    interval: 1h
-    input_series:
-      # 5 increments over the whole run.
-      - series: 'ocm_agent_service_log_sent_total{namespace="openshift-ocm-agent-operator",job="ocm-agent-metrics"}'
-        values: '0x10 1x10 2x10 3x10 4x10 5x60'
-    alert_rule_test:
-      - eval_time: 100h
-        alertname: OCMAgentServiceLogsSentExceedingLimit
-        exp_alerts: []
+- name: response failure for service_logs for 60m
+  interval: 1m
+  input_series:
+  - series: ocm_agent_response_failure{ocm_service="service_logs",namespace="openshift-ocm-agent-operator",job="ocm-agent-metrics",service="ocm-agent-metrics"}
+    values: 1x100
+  - series: ocm_agent_response_failure{ocm_service="clusters_mgmt",namespace="openshift-ocm-agent-operator",job="ocm-agent-metrics",service="ocm-agent-metrics"}
+    values: 1x100
+  alert_rule_test:
+  - eval_time: 59m
+    alertname: OCMAgentResponseFailureServiceLogsSRE
+    exp_alerts: []
+  - eval_time: 61m
+    alertname: OCMAgentResponseFailureServiceLogsSRE
+    exp_alerts:
+    - exp_labels:
+        severity: critical
+        namespace: openshift-monitoring
+        ocm_service: service_logs
+        job: ocm-agent-metrics
+        service: ocm-agent-metrics
+        link: https://github.com/openshift/ops-sop/blob/master/v4/alerts/OCMAgentResponseFailureServiceLogsSRE.md
+      exp_annotations:
+        message: OCM Agent has failed to receive a response from the service_logs
+          service for 60 minutes.
+        runbook_url: https://github.com/openshift/ops-sop/blob/master/v4/alerts/OCMAgentResponseFailureServiceLogsSRE.md
+- name: response failure cleared does not fire
+  interval: 1m
+  input_series:
+  - series: ocm_agent_response_failure{ocm_service="service_logs",namespace="openshift-ocm-agent-operator",job="ocm-agent-metrics",service="ocm-agent-metrics"}
+    values: 1x30 0x70
+  alert_rule_test:
+  - eval_time: 90m
+    alertname: OCMAgentResponseFailureServiceLogsSRE
+    exp_alerts: []
+- name: operator pull secret invalid for 15m
+  interval: 1m
+  input_series:
+  - series: ocm_agent_operator_pull_secret_invalid{namespace="openshift-ocm-agent-operator",job="ocm-agent-operator-metrics",service="ocm-agent-operator-metrics"}
+    values: 1x40
+  - series: ocm_agent_operator_pull_secret_invalid{namespace="other",job="ocm-agent-operator-metrics",service="x"}
+    values: '0x40'
+  alert_rule_test:
+  - eval_time: 14m
+    alertname: OCMAgentOperatorPullSecretInvalidSRE
+    exp_alerts: []
+  - eval_time: 16m
+    alertname: OCMAgentOperatorPullSecretInvalidSRE
+    exp_alerts:
+    - exp_labels:
+        severity: warning
+        namespace: openshift-monitoring
+        job: ocm-agent-operator-metrics
+        service: ocm-agent-operator-metrics
+        link: https://github.com/openshift/ops-sop/blob/master/v4/alerts/OCMAgentResponseFailureServiceLogsSRE.md#verify-cluster-pull-secrets
+      exp_annotations:
+        message: OCM Agent Operator cannot retrieve or parse the cluster's `cloud.openshift.com`
+          pull secret.
+- name: agent pull secret invalid for 15m
+  interval: 1m
+  input_series:
+  - series: ocm_agent_pull_secret_invalid{namespace="openshift-ocm-agent-operator",job="ocm-agent-metrics",service="ocm-agent-metrics"}
+    values: 1x40
+  - series: ocm_agent_pull_secret_invalid{namespace="other",job="ocm-agent-metrics",service="x"}
+    values: '0x40'
+  alert_rule_test:
+  - eval_time: 14m
+    alertname: OCMAgentPullSecretInvalidSRE
+    exp_alerts: []
+  - eval_time: 16m
+    alertname: OCMAgentPullSecretInvalidSRE
+    exp_alerts:
+    - exp_labels:
+        severity: warning
+        namespace: openshift-monitoring
+        job: ocm-agent-metrics
+        service: ocm-agent-metrics
+        link: https://github.com/openshift/ops-sop/blob/master/v4/alerts/OCMAgentResponseFailureServiceLogsSRE.md#verify-cluster-pull-secrets
+      exp_annotations:
+        message: OCM Agent pull secret auth token is not valid.
+- name: more than 10 service logs sent in 3d
+  interval: 1h
+  input_series:
+  - series: ocm_agent_service_log_sent_total{namespace="openshift-ocm-agent-operator",job="ocm-agent-metrics"}
+    values: 0+1x100
+  alert_rule_test:
+  - eval_time: 100h
+    alertname: OCMAgentServiceLogsSentExceedingLimit
+    exp_alerts:
+    - exp_labels:
+        severity: warning
+        namespace: openshift-monitoring
+        link: https://github.com/openshift/ops-sop/blob/master/v4/alerts/OCMAgentServiceLogsSentExceedingLimit.md
+      exp_annotations:
+        message: OCM Agent has sent an excessive number of service logs, potentially
+          indicating an issue. Immediate investigation may be required.
+- name: a few service logs in 3d do not fire
+  interval: 1h
+  input_series:
+  - series: ocm_agent_service_log_sent_total{namespace="openshift-ocm-agent-operator",job="ocm-agent-metrics"}
+    values: 0x10 1x10 2x10 3x10 4x10 5x60
+  alert_rule_test:
+  - eval_time: 100h
+    alertname: OCMAgentServiceLogsSentExceedingLimit
+    exp_alerts: []
