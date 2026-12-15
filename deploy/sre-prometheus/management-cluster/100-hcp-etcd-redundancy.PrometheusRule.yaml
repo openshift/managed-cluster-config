@@ -18,6 +18,7 @@ spec:
       # Distinct from etcdMembersDownSRE, which fires only on quorum loss (2+ members down).
       # Context: ITN-2026-00368 — a crash-looping third member went undetected for hours
       # because etcdMembersDown only fires on quorum loss.
+      # HCP etcd always uses 3-member topology (etcd-0, etcd-1, etcd-2 StatefulSet pods).
       expr: |
         (
           kube_pod_status_ready{
@@ -49,10 +50,14 @@ spec:
         runbook_url: https://github.com/openshift/ops-sop/blob/master/hypershift/alerts/HCPEtcdMemberNotReadySRE.md
 
     - alert: HCPEtcdMemberRecoveryFailingSRE
-      # Fires when an HCP etcd pod has restarted >=2 times in 2h while quorum is reduced.
+      # Fires when an HCP etcd pod is currently not ready, has restarted >=2 times in 2h,
+      # and quorum is still intact (>=2 other pods ready).
       # The 2h window catches slow crash-loops under Kubernetes exponential backoff
       # (restarts can slow to once every 45-60m), which a 30m window would miss.
+      # The `and on(namespace, pod)` guard requires the pod to be CURRENTLY not ready,
+      # preventing false positives for pods that have already recovered.
       # No `for` clause: the increase() over 2h is itself a sustained signal.
+      # HCP etcd always uses 3-member topology (etcd-0, etcd-1, etcd-2 StatefulSet pods).
       expr: |
         (
           increase(
@@ -62,6 +67,14 @@ spec:
               container="etcd"
             }[2h]
           ) >= 2
+        )
+        and on(namespace, pod)
+        (
+          kube_pod_status_ready{
+            namespace=~"clusters-.*|ocm-production-.*",
+            pod=~"etcd-[0-9]+",
+            condition="true"
+          } == 0
         )
         and on(namespace)
         (

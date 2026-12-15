@@ -167,10 +167,11 @@ tests:
         values: '1x130'
       - series: 'kube_pod_status_ready{namespace="clusters-abc123",pod="etcd-1",condition="true",job="kube-state-metrics"}'
         values: '1x130'
-      # etcd-2 is now ready (fully recovered)
+      # etcd-2 is now ready (fully recovered) — alert should not fire because the
+      # and on(namespace, pod) clause requires the pod to be currently not ready
       - series: 'kube_pod_status_ready{namespace="clusters-abc123",pod="etcd-2",condition="true",job="kube-state-metrics"}'
         values: '1x130'
-      # But it had restarts — alert should not fire since redundancy is full
+      # Even though it had recent restarts within the 2h window, recovery succeeded
       - series: 'kube_pod_container_status_restarts_total{namespace="clusters-abc123",pod="etcd-2",container="etcd",job="kube-state-metrics"}'
         values: '0x60 1x60 2x10'
     alert_rule_test:
