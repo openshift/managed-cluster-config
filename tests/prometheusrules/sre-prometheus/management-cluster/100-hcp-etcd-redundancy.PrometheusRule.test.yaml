@@ -142,7 +142,10 @@ tests:
       - eval_time: 119m
         alertname: HCPEtcdMemberRecoveryFailingSRE
         exp_alerts: []
-      - eval_time: 121m
+      # eval_time 126m (not 121m): Prometheus increase() extrapolation requires the
+      # 2h window to be fully covered by data before the counter delta reaches >=2.
+      # The counter hits 2 at minute 120 but extrapolation returns <2 until ~125m.
+      - eval_time: 126m
         alertname: HCPEtcdMemberRecoveryFailingSRE
         exp_alerts:
           - exp_labels:
@@ -208,7 +211,8 @@ tests:
       - series: 'kube_pod_container_status_restarts_total{namespace="ocm-production-abc123",pod="etcd-2",container="etcd",job="kube-state-metrics"}'
         values: '0x60 1x60 2x10'
     alert_rule_test:
-      - eval_time: 121m
+      # 126m not 121m — same increase() extrapolation reason as clusters- namespace test above
+      - eval_time: 126m
         alertname: HCPEtcdMemberRecoveryFailingSRE
         exp_alerts:
           - exp_labels:
