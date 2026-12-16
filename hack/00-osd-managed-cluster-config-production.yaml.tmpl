@@ -46040,6 +46040,158 @@ objects:
     - apiVersion: monitoring.coreos.com/v1
       kind: PrometheusRule
       metadata:
+        name: kube-apiserver-slos-reworked-rules
+        namespace: openshift-kube-apiserver
+      spec:
+        groups:
+        - name: kube-apiserver.reworked-basic-rules
+          rules:
+          - record: apiserver_request:vector0_per_cluster
+            expr: group by (cluster) (apiserver_request_total{job="apiserver",resource="pods",subresource!~"/healthz|/livez|/readyz"})
+              * 0
+          - record: apiserver_request:error_rate5m
+            expr: "(\n  (\n    # too slow\n    sum by (cluster) (rate(apiserver_request_sli_duration_seconds_bucket{job=\"\
+              apiserver\",verb=~\"LIST|GET\",subresource!~\"proxy|attach|log|exec|portforward|/healthz|/livez|/readyz\"\
+              ,le=~\"60(.0)?\"}[5m]))\n    -\n    (\n      (\n        sum by (cluster)\
+              \ (rate(apiserver_request_sli_duration_seconds_bucket{job=\"apiserver\"\
+              ,verb=~\"LIST|GET\",subresource!~\"proxy|attach|log|exec|portforward|/healthz|/livez|/readyz\"\
+              ,scope=~\"resource|\",le=~\"1(.0)?\"}[5m]))\n        or\n        apiserver_request:vector0_per_cluster\n\
+              \      )\n      +\n      sum by (cluster) (rate(apiserver_request_sli_duration_seconds_bucket{job=\"\
+              apiserver\",verb=~\"LIST|GET\",subresource!~\"proxy|attach|log|exec|portforward|/healthz|/livez|/readyz\"\
+              ,scope=\"namespace\",le=~\"5(.0)?\"}[5m]))\n      +\n      sum by (cluster)\
+              \ (rate(apiserver_request_sli_duration_seconds_bucket{job=\"apiserver\"\
+              ,verb=~\"LIST|GET\",subresource!~\"proxy|attach|log|exec|portforward|/healthz|/livez|/readyz\"\
+              ,scope=\"cluster\",le=~\"30(.0)?\"}[5m]))\n    )\n  )\n  +\n  # errors\n\
+              \  (\n    sum by (cluster) (rate(apiserver_request_total{job=\"apiserver\"\
+              ,verb=~\"LIST|GET\",subresource!~\"/healthz|/livez|/readyz\",code=~\"\
+              5..\"}[5m]))\n    or\n    apiserver_request:vector0_per_cluster\n  )\n\
+              )\n"
+            labels:
+              verb: read
+          - record: apiserver_request:error_rate5m
+            expr: "(\n  (\n    # too slow\n    sum by (cluster) (rate(apiserver_request_sli_duration_seconds_bucket{job=\"\
+              apiserver\",verb=~\"POST|PUT|PATCH|DELETE\",subresource!~\"proxy|attach|log|exec|portforward|/healthz|/livez|/readyz\"\
+              ,le=~\"60(.0)?\"}[5m]))\n    -\n    sum by (cluster) (rate(apiserver_request_sli_duration_seconds_bucket{job=\"\
+              apiserver\",verb=~\"POST|PUT|PATCH|DELETE\",subresource!~\"proxy|attach|log|exec|portforward|/healthz|/livez|/readyz\"\
+              ,le=~\"1(.0)?\"}[5m]))\n  )\n  +\n  # errors\n  (\n    sum by (cluster)\
+              \ (rate(apiserver_request_total{job=\"apiserver\",verb=~\"POST|PUT|PATCH|DELETE\"\
+              ,subresource!~\"/healthz|/livez|/readyz\",code=~\"5..\"}[5m]))\n   \
+              \ or\n    apiserver_request:vector0_per_cluster\n  )\n)\n"
+            labels:
+              verb: write
+          - record: apiserver_request:error_rate30m
+            expr: 'avg_over_time(apiserver_request:error_rate5m[30m])
+
+              '
+          - record: apiserver_request:error_rate1h
+            expr: 'avg_over_time(apiserver_request:error_rate5m[1h])
+
+              '
+          - record: apiserver_request:error_rate6h
+            expr: 'avg_over_time(apiserver_request:error_rate1h[6h:1h])
+
+              '
+          - record: apiserver_request:total_rate5m
+            expr: 'sum by (cluster) (rate(apiserver_request_total{job="apiserver",verb=~"LIST|GET|POST|PUT|PATCH|DELETE"}[5m]))
+
+              '
+          - record: apiserver_request:total_rate30m
+            expr: 'avg_over_time(apiserver_request:total_rate5m[30m])
+
+              '
+          - record: apiserver_request:total_rate1h
+            expr: 'avg_over_time(apiserver_request:total_rate5m[1h])
+
+              '
+          - record: apiserver_request:total_rate6h
+            expr: 'avg_over_time(apiserver_request:total_rate1h[6h:1h])
+
+              '
+          - record: apiserver_request:error_ratio5m
+            expr: 'sum by (cluster) (apiserver_request:error_rate5m)
+
+              /
+
+              sum by (cluster) (apiserver_request:total_rate5m)
+
+              '
+          - record: apiserver_request:error_ratio30m
+            expr: 'sum by (cluster) (apiserver_request:error_rate30m)
+
+              /
+
+              sum by (cluster) (apiserver_request:total_rate30m)
+
+              '
+          - record: apiserver_request:error_ratio1h
+            expr: 'sum by (cluster) (apiserver_request:error_rate1h)
+
+              /
+
+              sum by (cluster) (apiserver_request:total_rate1h)
+
+              '
+          - record: apiserver_request:error_ratio6h
+            expr: 'sum by (cluster) (apiserver_request:error_rate6h)
+
+              /
+
+              sum by (cluster) (apiserver_request:total_rate6h)
+
+              '
+        - name: kube-apiserver.reworked-extended-rules
+          rules:
+          - record: apiserver_request:error_rate2h
+            expr: 'avg_over_time(apiserver_request:error_rate5m[2h])
+
+              '
+          - record: apiserver_request:error_rate1d
+            expr: 'avg_over_time(apiserver_request:error_rate1h[1d:1h])
+
+              '
+          - record: apiserver_request:error_rate3d
+            expr: 'avg_over_time(apiserver_request:error_rate1h[3d:1h])
+
+              '
+          - record: apiserver_request:total_rate2h
+            expr: 'avg_over_time(apiserver_request:total_rate5m[2h])
+
+              '
+          - record: apiserver_request:total_rate1d
+            expr: 'avg_over_time(apiserver_request:total_rate1h[1d:1h])
+
+              '
+          - record: apiserver_request:total_rate3d
+            expr: 'avg_over_time(apiserver_request:total_rate1h[3d:1h])
+
+              '
+          - record: apiserver_request:error_ratio2h
+            expr: 'sum by (cluster) (apiserver_request:error_rate2h)
+
+              /
+
+              sum by (cluster) (apiserver_request:total_rate2h)
+
+              '
+          - record: apiserver_request:error_ratio1d
+            expr: 'sum by (cluster) (apiserver_request:error_rate1d)
+
+              /
+
+              sum by (cluster) (apiserver_request:total_rate1d)
+
+              '
+          - record: apiserver_request:error_ratio3d
+            expr: 'sum by (cluster) (apiserver_request:error_rate3d)
+
+              /
+
+              sum by (cluster) (apiserver_request:total_rate3d)
+
+              '
+    - apiVersion: monitoring.coreos.com/v1
+      kind: PrometheusRule
+      metadata:
         labels:
           prometheus: sre-cluster-version-operator
           role: alert-rules

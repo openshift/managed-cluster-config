@@ -1,0 +1,137 @@
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: kube-apiserver-slos-reworked-rules
+  namespace: openshift-kube-apiserver
+spec:
+  groups:
+  - name: kube-apiserver.reworked-basic-rules
+    rules:
+    # New recording supposed to be less CPU heavy
+    - record: apiserver_request:vector0_per_cluster
+      expr: group by (cluster) (apiserver_request_total{job="apiserver",resource="pods",subresource!~"/healthz|/livez|/readyz"}) * 0
+    - record: apiserver_request:error_rate5m # supposed to replace apiserver_request:burn5m
+      expr: |
+        (
+          (
+            # too slow
+            sum by (cluster) (rate(apiserver_request_sli_duration_seconds_bucket{job="apiserver",verb=~"LIST|GET",subresource!~"proxy|attach|log|exec|portforward|/healthz|/livez|/readyz",le=~"60(.0)?"}[5m]))
+            -
+            (
+              (
+                sum by (cluster) (rate(apiserver_request_sli_duration_seconds_bucket{job="apiserver",verb=~"LIST|GET",subresource!~"proxy|attach|log|exec|portforward|/healthz|/livez|/readyz",scope=~"resource|",le=~"1(.0)?"}[5m]))
+                or
+                apiserver_request:vector0_per_cluster
+              )
+              +
+              sum by (cluster) (rate(apiserver_request_sli_duration_seconds_bucket{job="apiserver",verb=~"LIST|GET",subresource!~"proxy|attach|log|exec|portforward|/healthz|/livez|/readyz",scope="namespace",le=~"5(.0)?"}[5m]))
+              +
+              sum by (cluster) (rate(apiserver_request_sli_duration_seconds_bucket{job="apiserver",verb=~"LIST|GET",subresource!~"proxy|attach|log|exec|portforward|/healthz|/livez|/readyz",scope="cluster",le=~"30(.0)?"}[5m]))
+            )
+          )
+          +
+          # errors
+          (
+            sum by (cluster) (rate(apiserver_request_total{job="apiserver",verb=~"LIST|GET",subresource!~"/healthz|/livez|/readyz",code=~"5.."}[5m]))
+            or
+            apiserver_request:vector0_per_cluster
+          )
+        )
+      labels:
+        verb: read
+    - record: apiserver_request:error_rate5m # supposed to replace apiserver_request:burn5m
+      expr: |
+        (
+          (
+            # too slow
+            sum by (cluster) (rate(apiserver_request_sli_duration_seconds_bucket{job="apiserver",verb=~"POST|PUT|PATCH|DELETE",subresource!~"proxy|attach|log|exec|portforward|/healthz|/livez|/readyz",le=~"60(.0)?"}[5m]))
+            -
+            sum by (cluster) (rate(apiserver_request_sli_duration_seconds_bucket{job="apiserver",verb=~"POST|PUT|PATCH|DELETE",subresource!~"proxy|attach|log|exec|portforward|/healthz|/livez|/readyz",le=~"1(.0)?"}[5m]))
+          )
+          +
+          # errors
+          (
+            sum by (cluster) (rate(apiserver_request_total{job="apiserver",verb=~"POST|PUT|PATCH|DELETE",subresource!~"/healthz|/livez|/readyz",code=~"5.."}[5m]))
+            or
+            apiserver_request:vector0_per_cluster
+          )
+        )
+      labels:
+        verb: write
+    - record: apiserver_request:error_rate30m # supposed to replace apiserver_request:burn30m
+      expr: |
+        avg_over_time(apiserver_request:error_rate5m[30m])
+    - record: apiserver_request:error_rate1h # supposed to replace apiserver_request:burn1h
+      expr: |
+        avg_over_time(apiserver_request:error_rate5m[1h])
+    - record: apiserver_request:error_rate6h # supposed to replace apiserver_request:burn6h
+      expr: |
+        avg_over_time(apiserver_request:error_rate1h[6h:1h])
+    - record: apiserver_request:total_rate5m
+      expr: |
+        sum by (cluster) (rate(apiserver_request_total{job="apiserver",verb=~"LIST|GET|POST|PUT|PATCH|DELETE"}[5m]))
+    - record: apiserver_request:total_rate30m
+      expr: |
+        avg_over_time(apiserver_request:total_rate5m[30m])
+    - record: apiserver_request:total_rate1h
+      expr: |
+        avg_over_time(apiserver_request:total_rate5m[1h])
+    - record: apiserver_request:total_rate6h
+      expr: |
+        avg_over_time(apiserver_request:total_rate1h[6h:1h])
+    - record: apiserver_request:error_ratio5m # supposed to replace sum:apiserver_request:burnrate5m
+      expr: |
+        sum by (cluster) (apiserver_request:error_rate5m)
+        /
+        sum by (cluster) (apiserver_request:total_rate5m)
+    - record: apiserver_request:error_ratio30m # supposed to replace sum:apiserver_request:burnrate30m
+      expr: |
+        sum by (cluster) (apiserver_request:error_rate30m)
+        /
+        sum by (cluster) (apiserver_request:total_rate30m)
+    - record: apiserver_request:error_ratio1h # supposed to replace sum:apiserver_request:burnrate1h
+      expr: |
+        sum by (cluster) (apiserver_request:error_rate1h)
+        /
+        sum by (cluster) (apiserver_request:total_rate1h)
+    - record: apiserver_request:error_ratio6h # supposed to replace sum:apiserver_request:burnrate6h
+      expr: |
+        sum by (cluster) (apiserver_request:error_rate6h)
+        /
+        sum by (cluster) (apiserver_request:total_rate6h)
+  - name: kube-apiserver.reworked-extended-rules
+    rules:
+    # New recording supposed to be less CPU heavy
+    - record: apiserver_request:error_rate2h
+      expr: |
+        avg_over_time(apiserver_request:error_rate5m[2h])
+    - record: apiserver_request:error_rate1d
+      expr: |
+        avg_over_time(apiserver_request:error_rate1h[1d:1h])
+    - record: apiserver_request:error_rate3d
+      expr: |
+        avg_over_time(apiserver_request:error_rate1h[3d:1h])
+    - record: apiserver_request:total_rate2h
+      expr: |
+        avg_over_time(apiserver_request:total_rate5m[2h])
+    - record: apiserver_request:total_rate1d
+      expr: |
+        avg_over_time(apiserver_request:total_rate1h[1d:1h])
+    - record: apiserver_request:total_rate3d
+      expr: |
+        avg_over_time(apiserver_request:total_rate1h[3d:1h])
+    - record: apiserver_request:error_ratio2h # supposed to replace the broken apiserver_request:burnrate2h rule
+      expr: |
+        sum by (cluster) (apiserver_request:error_rate2h)
+        /
+        sum by (cluster) (apiserver_request:total_rate2h)
+    - record: apiserver_request:error_ratio1d # supposed to replace the broken apiserver_request:burnrate1d rule
+      expr: |
+        sum by (cluster) (apiserver_request:error_rate1d)
+        /
+        sum by (cluster) (apiserver_request:total_rate1d)
+    - record: apiserver_request:error_ratio3d # supposed to replace the broken apiserver_request:burnrate3d rule
+      expr: |
+        sum by (cluster) (apiserver_request:error_rate3d)
+        /
+        sum by (cluster) (apiserver_request:total_rate3d)
