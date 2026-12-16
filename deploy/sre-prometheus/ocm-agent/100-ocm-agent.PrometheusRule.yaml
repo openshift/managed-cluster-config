@@ -20,6 +20,9 @@ spec:
         namespace: "{{ $labels.namespace }}"
         send_managed_notification: "true"
         managed_notification_template: "KubePersistentVolumeFillingUp"
+      annotations:
+        description: "The upstream KubePersistentVolumeFillingUp alert has been firing for at least 30 minutes for a persistent volume claim in the openshift-user-workload-monitoring namespace; the customer is notified via service log."
+        summary: "A user workload monitoring persistent volume is filling up."
     - alert: LoggingVolumeFillingUpNotificationSRE
     # KubePersistentVolumeFillingUp alert firing in openshift-logging Namespace.
       expr: count(ALERTS{alertname="KubePersistentVolumeFillingUp", alertstate="firing", namespace="openshift-logging"}) >= 1
@@ -29,6 +32,9 @@ spec:
         namespace: openshift-logging
         send_managed_notification: "true"
         managed_notification_template: "LoggingVolumeFillingUp"
+      annotations:
+        description: "The upstream KubePersistentVolumeFillingUp alert has been firing for at least 30 minutes in the openshift-logging namespace; the customer is notified via service log."
+        summary: "A logging persistent volume is filling up."
     - alert: MultipleDefaultStorageClassesNotificationSRE
     # MultipleDefaultStorageClasses alert firing in openshift-logging Namespace.
       expr: count(ALERTS{alertname="MultipleDefaultStorageClasses", alertstate="firing", namespace="openshift-cluster-storage-operator"}) >= 1
@@ -38,6 +44,9 @@ spec:
         namespace: openshift-cluster-storage-operator
         send_managed_notification: "true"
         managed_notification_template: "MultipleDefaultStorageClasses"
+      annotations:
+        description: "The upstream MultipleDefaultStorageClasses alert has been firing for at least 30 minutes in the openshift-cluster-storage-operator namespace, so more than one storage class is marked as the cluster default; the customer is notified via service log."
+        summary: "More than one default storage class is configured."
     - alert: NonSystemChangeValidatingWebhookConfigurationsNotificationSRE
     # splunkforwarder_audit_filter_exposed_splunk_event_total is a counter that starts at 1. 
     # We cannot use increase(), as there is no increase from 0 to 1. 
@@ -50,6 +59,9 @@ spec:
         namespace: audit-exporter
         send_managed_notification: "true"
         managed_notification_template: "NonSystemChangeValidationWebhookConfigurations"
+      annotations:
+        description: "The audit exporter recorded at least one new non-system change to a ValidatingWebhookConfiguration in the last five minutes; the customer is notified via service log."
+        summary: "A validating webhook configuration was changed outside of a system component."
     - alert: WorkerNodeFileDescriptorLimitSRE
       # This is the same as the upstream alert, but groups by instance id (which is which node is affected)
       # and then only fires on the worker nodes. The `unless` portion is because when getting the node-role
@@ -74,7 +86,8 @@ spec:
         managed_notification_template: WorkerNodeFileDescriptorAtLimit
         send_managed_notification: "true"
       annotations:
-        message: "Kernel is predicted to exhaust file descriptors limit soon."
+        description: "Kernel is predicted to exhaust file descriptors limit soon."
+        summary: "Worker node file descriptors are nearly exhausted."
     - alert: CustomerWorkloadPreventingDrainSRE
       # This alert will fire when a node is unscheduleable and is failing to drain for an extended period of time based on a customer workload that's failing to drain
       # This alert will NOT fire if there is an ongoing upgrade, or if the node is not deleting.
@@ -102,7 +115,8 @@ spec:
         managed_notification_template: CustomerWorkloadPreventingDrain
         send_managed_notification: "true"
       annotations:
-        message: "A non-openshift workload is preventing a node from draining."
+        description: "A non-openshift workload is preventing a node from draining."
+        summary: "A customer workload is preventing a worker node from draining."
 
 # This is the same as the upstream alert, but groups by the whether it's a worker node or notification
     - alert: WorkerNodeFilesystemSpaceFillingUp

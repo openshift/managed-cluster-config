@@ -18,6 +18,9 @@ spec:
         namespace: openshift-logging
         send_managed_notification: "true"
         managed_notification_template: "ElasticsearchNodeDiskWatermarkReached"
+      annotations:
+        description: "The critical ElasticsearchNodeDiskWatermarkReached alert has been firing for at least 30 minutes in the openshift-logging namespace; the customer is notified via service log."
+        summary: "An Elasticsearch node has reached a disk watermark."
     - alert: ElasticsearchDiskSpaceRunningLowNotificationSRE
       expr: count(ALERTS{alertname="ElasticsearchDiskSpaceRunningLow", alertstate="firing", namespace="openshift-logging"}) >= 1
       for: 30m
@@ -26,6 +29,9 @@ spec:
         namespace: openshift-logging
         send_managed_notification: "true"
         managed_notification_template: "ElasticsearchDiskSpaceRunningLow"
+      annotations:
+        description: "The ElasticsearchDiskSpaceRunningLow alert has been firing for at least 30 minutes in the openshift-logging namespace; the customer is notified via service log."
+        summary: "Elasticsearch disk space is running low."
     - alert: ElasticsearchClusterNotHealthyNotificationSRE
       expr: count(ALERTS{alertname="ElasticsearchClusterNotHealthy", alertstate="firing", namespace="openshift-logging", severity="critical"}) >= 1
       for: 10m
@@ -34,3 +40,6 @@ spec:
         namespace: openshift-logging
         send_managed_notification: "true"
         managed_notification_template: "ElasticsearchClusterNotHealthy"
+      annotations:
+        description: "The critical ElasticsearchClusterNotHealthy alert has been firing for at least 10 minutes in the openshift-logging namespace; the customer is notified via service log."
+        summary: "The Elasticsearch cluster is not healthy."

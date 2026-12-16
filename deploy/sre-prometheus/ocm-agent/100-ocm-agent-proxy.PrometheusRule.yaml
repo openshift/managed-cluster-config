@@ -19,7 +19,8 @@ spec:
         managed_notification_template: "AdditionalTrustBundleCAExpiring"
         send_managed_notification: "true"
       annotations:
-        message: "Additional Trust Bundle CA certificate will expire in {{ $value | humanizeDuration }}. Ensure new certificate is provided prior to expiration to avoid cluster degradation and/or unavailability"
+        description: "Additional Trust Bundle CA certificate will expire in {{ $value | humanizeDuration }}. Ensure new certificate is provided prior to expiration to avoid cluster degradation and/or unavailability"
+        summary: "Additional trust bundle CA certificate is approaching expiry."
     - alert: AdditionalTrustBundleCAExpiredNotificationSRE
       expr: cluster_proxy_ca_expiry_timestamp{name="osd_exporter"} - time() <= 0
       for: 10m
@@ -29,7 +30,8 @@ spec:
         managed_notification_template: "AdditionalTrustBundleCAExpired"
         send_managed_notification: "true"        
       annotations:
-        message: "Additional Trust Bundle CA certificate will expire in {{ $value | humanizeDuration }}. Ensure new certificate is provided prior to expiration to avoid cluster degradation and/or unavailability"
+        description: "Additional Trust Bundle CA certificate will expire in {{ $value | humanizeDuration }}. Ensure new certificate is provided prior to expiration to avoid cluster degradation and/or unavailability"
+        summary: "Additional trust bundle CA certificate has expired."
     - alert: AdditionalTrustBundleCAInvalidNotificationSRE
       expr: cluster_operator_conditions{job="cluster-version-operator", name="network", condition="Degraded",reason="TrustBundleValidationFailure"} == 1
       for: 5m
@@ -39,7 +41,8 @@ spec:
         managed_notification_template: "AdditionalTrustBundleCAInvalid"
         send_managed_notification: "true"
       annotations:
-        message: "Cluster proxy CA has failed validation. Ensure the CA is PEM-encoded X.509."
+        description: "Cluster proxy CA has failed validation. Ensure the CA is PEM-encoded X.509."
+        summary: "Additional trust bundle CA certificate failed validation."
     - alert: ClusterProxyNetworkDegradedNotificationSRE
       expr: cluster_operator_conditions{job="cluster-version-operator", name="network", condition="Degraded",reason="InvalidProxyConfig"} == 1
       for: 10m
@@ -49,4 +52,5 @@ spec:
         managed_notification_template: "ClusterProxyNetworkDegraded"
         send_managed_notification: "true"
       annotations:
-        message: "Cluster proxy is failing network readiness endpoint checks and may be misconfigured or not running."
+        description: "Cluster proxy is failing network readiness endpoint checks and may be misconfigured or not running."
+        summary: "Cluster proxy network is degraded."
