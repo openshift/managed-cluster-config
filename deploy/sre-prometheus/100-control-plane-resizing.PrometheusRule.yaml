@@ -152,6 +152,7 @@ spec:
         annotations:
           message: "The cluster's control plane nodes have been undersized for 15 minutes and should be vertically scaled to support the existing workload. See linked SOP for details. Critical alert will be raised at 24 hours."
         # This used to be called MasterNodesNeedResizingSRE
+          runbook_url: https://github.com/openshift/ops-sop/blob/master/v4/alerts/ControlPlaneNodesNeedResizingSRE.md
       - alert: ControlPlaneNodesNeedResizingSRE
         expr: (sre:node_control_plane:excessive_consumption_memory > 0) or (sre:node_control_plane:excessive_consumption_cpu > 0)
         for: 24h
@@ -161,6 +162,7 @@ spec:
         annotations:
           message: "The cluster's control plane nodes have been undersized for 24 hours and must be vertically scaled to support the existing workload. See linked SOP for details."
       # Alerts critical if control plane CPU or memory >80% for over 2h in the past 24h.
+          runbook_url: https://github.com/openshift/ops-sop/blob/master/v4/alerts/ControlPlaneNodesNeedResizingSRE.md
       - alert: ControlPlaneNodeErrorBudgetBurn
         expr: (sre:node_control_plane:cpu_usage_ebb > (2/24)) or (sre:node_control_plane:memory_usage_ebb > (2/24))
         for: 5m
