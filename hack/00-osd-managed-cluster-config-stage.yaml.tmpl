@@ -7399,12 +7399,19 @@ objects:
                 compliant: 5m
                 noncompliant: 45s
               object-templates-raw: "{{- if (lookup \"rbac.authorization.k8s.io/v1\"\
-                \ \"ClusterRole\" \"\" \"coo-servicemonitor-editor\") }}\n{{- range\
-                \ (lookup \"v1\" \"Namespace\" \"\" \"\").items }}\n{{- if and (not\
-                \ .metadata.deletionTimestamp) .metadata.labels (eq (index .metadata.labels\
-                \ \"hypershift.openshift.io/hosted-control-plane\") \"true\") }}\n\
+                \ \"ClusterRole\" \"\" \"coo-servicemonitor-editor\") }}\n# COO's\
+                \ editor omits delete for both the API request and admission check.\n\
+                # Bind this supplemental role only within individual HCP namespaces.\n\
                 - complianceType: mustonlyhave\n  metadataComplianceType: musthave\n\
                 \  objectDefinition:\n    apiVersion: rbac.authorization.k8s.io/v1\n\
+                \    kind: ClusterRole\n    metadata:\n      name: ocpbugs-160886-cpo-servicemonitor-delete\n\
+                \    rules:\n      - apiGroups: [\"monitoring.rhobs\", \"authorization.observability.openshift.io\"\
+                ]\n        resources: [\"servicemonitors\"]\n        verbs: [\"delete\"\
+                ]\n{{- range (lookup \"v1\" \"Namespace\" \"\" \"\").items }}\n{{-\
+                \ if and (not .metadata.deletionTimestamp) .metadata.labels (eq (index\
+                \ .metadata.labels \"hypershift.openshift.io/hosted-control-plane\"\
+                ) \"true\") }}\n- complianceType: mustonlyhave\n  metadataComplianceType:\
+                \ musthave\n  objectDefinition:\n    apiVersion: rbac.authorization.k8s.io/v1\n\
                 \    kind: RoleBinding\n    metadata:\n      name: ocpbugs-160886-cpo-servicemonitor\n\
                 \      namespace: \"{{ .metadata.name }}\"\n      labels:\n      \
                 \  app.kubernetes.io/managed-by: managed-cluster-config\n      annotations:\n\
@@ -7412,6 +7419,14 @@ objects:
                 \n    roleRef:\n      apiGroup: rbac.authorization.k8s.io\n      kind:\
                 \ ClusterRole\n      name: coo-servicemonitor-editor\n    subjects:\n\
                 \      - kind: ServiceAccount\n        name: control-plane-operator\n\
+                \        namespace: \"{{ .metadata.name }}\"\n- complianceType: mustonlyhave\n\
+                \  metadataComplianceType: musthave\n  objectDefinition:\n    apiVersion:\
+                \ rbac.authorization.k8s.io/v1\n    kind: RoleBinding\n    metadata:\n\
+                \      name: ocpbugs-160886-cpo-servicemonitor-delete\n      namespace:\
+                \ \"{{ .metadata.name }}\"\n      labels:\n        app.kubernetes.io/managed-by:\
+                \ managed-cluster-config\n    roleRef:\n      apiGroup: rbac.authorization.k8s.io\n\
+                \      kind: ClusterRole\n      name: ocpbugs-160886-cpo-servicemonitor-delete\n\
+                \    subjects:\n      - kind: ServiceAccount\n        name: control-plane-operator\n\
                 \        namespace: \"{{ .metadata.name }}\"\n{{- end }}\n{{- end\
                 \ }}\n{{- end }}\n"
               pruneObjectBehavior: DeleteIfCreated
