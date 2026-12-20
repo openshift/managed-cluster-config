@@ -1,5 +1,5 @@
 # OCPBUGS-160886: COO checks virtual ServiceMonitor update permission even
-# for patches. Remove once all hosted control planes have the CPO RBAC fix.
+# for patches. Remove once all hosted control planes have CPO and CNO RBAC fixes.
 apiVersion: policy.open-cluster-management.io/v1
 kind: ConfigurationPolicy
 metadata:
@@ -48,6 +48,9 @@ spec:
         subjects:
           - kind: ServiceAccount
             name: control-plane-operator
+            namespace: "{{ .metadata.name }}"
+          - kind: ServiceAccount
+            name: cluster-network-operator
             namespace: "{{ .metadata.name }}"
     {{- end }}
     {{- end }}
