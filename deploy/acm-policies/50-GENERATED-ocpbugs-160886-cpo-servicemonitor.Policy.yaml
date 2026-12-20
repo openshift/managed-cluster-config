@@ -1,0 +1,80 @@
+---
+apiVersion: policy.open-cluster-management.io/v1
+kind: Policy
+metadata:
+    annotations:
+        policy.open-cluster-management.io/categories: CM Configuration Management
+        policy.open-cluster-management.io/controls: CM-2 Baseline Configuration
+        policy.open-cluster-management.io/standards: NIST SP 800-53
+    name: ocpbugs-160886-cpo-servicemonitor
+    namespace: openshift-acm-policies
+spec:
+    disabled: false
+    policy-templates:
+        - objectDefinition:
+            apiVersion: policy.open-cluster-management.io/v1
+            kind: ConfigurationPolicy
+            metadata:
+                name: ocpbugs-160886-cpo-servicemonitor
+            spec:
+                evaluationInterval:
+                    compliant: 5m
+                    noncompliant: 45s
+                object-templates-raw: |
+                    {{- if (lookup "rbac.authorization.k8s.io/v1" "ClusterRole" "" "coo-servicemonitor-editor") }}
+                    {{- range (lookup "v1" "Namespace" "" "").items }}
+                    {{- if and (not .metadata.deletionTimestamp) .metadata.labels (eq (index .metadata.labels "hypershift.openshift.io/hosted-control-plane") "true") }}
+                    - complianceType: mustonlyhave
+                      metadataComplianceType: musthave
+                      objectDefinition:
+                        apiVersion: rbac.authorization.k8s.io/v1
+                        kind: RoleBinding
+                        metadata:
+                          name: ocpbugs-160886-cpo-servicemonitor
+                          namespace: "{{ .metadata.name }}"
+                          labels:
+                            app.kubernetes.io/managed-by: managed-cluster-config
+                          annotations:
+                            openshift.io/description: "Temporary workaround for OCPBUGS-160886"
+                        roleRef:
+                          apiGroup: rbac.authorization.k8s.io
+                          kind: ClusterRole
+                          name: coo-servicemonitor-editor
+                        subjects:
+                          - kind: ServiceAccount
+                            name: control-plane-operator
+                            namespace: "{{ .metadata.name }}"
+                    {{- end }}
+                    {{- end }}
+                    {{- end }}
+                pruneObjectBehavior: DeleteIfCreated
+                remediationAction: enforce
+                severity: high
+    remediationAction: enforce
+---
+apiVersion: apps.open-cluster-management.io/v1
+kind: PlacementRule
+metadata:
+    name: placement-ocpbugs-160886-cpo-servicemonitor
+    namespace: openshift-acm-policies
+spec:
+    clusterSelector:
+        matchExpressions:
+            - key: hypershift.open-cluster-management.io/management-cluster
+              operator: In
+              values:
+                - "true"
+---
+apiVersion: policy.open-cluster-management.io/v1
+kind: PlacementBinding
+metadata:
+    name: binding-ocpbugs-160886-cpo-servicemonitor
+    namespace: openshift-acm-policies
+placementRef:
+    apiGroup: apps.open-cluster-management.io
+    kind: PlacementRule
+    name: placement-ocpbugs-160886-cpo-servicemonitor
+subjects:
+    - apiGroup: policy.open-cluster-management.io
+      kind: Policy
+      name: ocpbugs-160886-cpo-servicemonitor
