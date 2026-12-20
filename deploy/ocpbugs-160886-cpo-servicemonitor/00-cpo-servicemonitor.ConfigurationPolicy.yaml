@@ -12,7 +12,22 @@ spec:
     noncompliant: 45s
   pruneObjectBehavior: DeleteIfCreated
   object-templates-raw: |
+    # Keep the COO presence guard, but own the complete permission set.
     {{- if (lookup "rbac.authorization.k8s.io/v1" "ClusterRole" "" "coo-servicemonitor-editor") }}
+    - complianceType: mustonlyhave
+      metadataComplianceType: musthave
+      objectDefinition:
+        apiVersion: rbac.authorization.k8s.io/v1
+        kind: ClusterRole
+        metadata:
+          name: ocpbugs-160886-cpo-servicemonitor
+        rules:
+          - apiGroups: ["monitoring.rhobs"]
+            resources: ["servicemonitors"]
+            verbs: ["get", "list", "watch", "create", "update", "patch", "delete"]
+          - apiGroups: ["authorization.observability.openshift.io"]
+            resources: ["servicemonitors"]
+            verbs: ["create", "update", "delete"]
     {{- range (lookup "v1" "Namespace" "" "").items }}
     {{- if and (not .metadata.deletionTimestamp) .metadata.labels (eq (index .metadata.labels "hypershift.openshift.io/hosted-control-plane") "true") }}
     - complianceType: mustonlyhave
@@ -21,16 +36,15 @@ spec:
         apiVersion: rbac.authorization.k8s.io/v1
         kind: RoleBinding
         metadata:
-          name: ocpbugs-160886-cpo-servicemonitor
+          # roleRef is immutable; use a new name and prune the old editor binding.
+          name: ocpbugs-160886-cpo-servicemonitor-access
           namespace: "{{ .metadata.name }}"
           labels:
             app.kubernetes.io/managed-by: managed-cluster-config
-          annotations:
-            openshift.io/description: "Temporary workaround for OCPBUGS-160886"
         roleRef:
           apiGroup: rbac.authorization.k8s.io
           kind: ClusterRole
-          name: coo-servicemonitor-editor
+          name: ocpbugs-160886-cpo-servicemonitor
         subjects:
           - kind: ServiceAccount
             name: control-plane-operator
