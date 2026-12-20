@@ -34,7 +34,7 @@ directories = [
         'osd-cluster-acks/hcp/5.1',
         'osd-cluster-admin',
         'ocpbugs-88685-metrics-proxy-memory-limit',
-         'ocpbugs-160886-cpo-servicemonitor',
+        'ocpbugs-160886-cpo-servicemonitor',
         'osd-customer-monitoring',
         'osd-delete-backplane-script-resources',
         'osd-delete-backplane-serviceaccounts',
