@@ -94,14 +94,38 @@ spec:
                   exit 1
               fi
 
+              # Backups this job may delete (always by exact name, and only
+              # after the HostedCluster and BSL checks below):
+              #   - FailedValidation backups: created by a Schedule whose BSL
+              #     no longer exists; Velero never processes them further.
+              #   - "GC-stuck" backups: finished (Completed/PartiallyFailed/
+              #     Failed), already past status.expiration, and labelled
+              #     velero.io/gc-failure=BSLNotFound by Velero's GC controller.
+              #     Velero only deletes an expired Backup through its BSL; when
+              #     the BSL does not exist it adds this label and gives up
+              #     (it may retry, but can never succeed without the BSL),
+              #     so these CRs stay in the cluster forever.
+              # The filter is kept in one place so the counts and the delete
+              # selection below always agree.
+              DELETABLE_BACKUP_FILTER='
+                (.status.phase == "FailedValidation")
+                or (
+                  ((.metadata.labels // {})["velero.io/gc-failure"] == "BSLNotFound")
+                  and (.status.phase == "Completed" or .status.phase == "PartiallyFailed" or .status.phase == "Failed")
+                  and ((.status.expiration // "") != "")
+                  and ((.status.expiration | fromdateiso8601) < now)
+                )'
+
               SCHEDULE_COUNT=$(echo "$SCHEDULES_JSON" | jq '.items | length')
               FAILED_VALIDATION_COUNT=$(echo "$BACKUPS_JSON" | jq '[.items[] | select(.status.phase == "FailedValidation")] | length')
+              GC_STUCK_COUNT=$(echo "$BACKUPS_JSON" | jq "[.items[] | select(($DELETABLE_BACKUP_FILTER) and (.status.phase != \"FailedValidation\"))] | length")
 
-              echo "  Schedules found:            $SCHEDULE_COUNT"
-              echo "  FailedValidation backups:   $FAILED_VALIDATION_COUNT"
+              echo "  Schedules found:                          $SCHEDULE_COUNT"
+              echo "  FailedValidation backups:                 $FAILED_VALIDATION_COUNT"
+              echo "  Expired backups with gc-failure=BSLNotFound: $GC_STUCK_COUNT"
               echo ""
 
-              if [ "$SCHEDULE_COUNT" = "0" ] && [ "$FAILED_VALIDATION_COUNT" = "0" ]; then
+              if [ "$SCHEDULE_COUNT" = "0" ] && [ "$FAILED_VALIDATION_COUNT" = "0" ] && [ "$GC_STUCK_COUNT" = "0" ]; then
                   echo "Nothing to evaluate. Exiting."
                   echo "End time: $(date -u '+%Y-%m-%d %H:%M:%S UTC')"
                   exit 0
@@ -110,22 +134,23 @@ spec:
               # ============================================
               # Build candidate schedule name list
               # (union of existing Schedule names + schedule-name
-              #  labels referenced by FailedValidation backups,
-              #  covering the case where the Schedule itself is
-              #  already gone but orphaned backups remain)
+              #  labels referenced by deletable backups (see
+              #  DELETABLE_BACKUP_FILTER), covering the case where the
+              #  Schedule itself is already gone but orphaned backups
+              #  remain)
               # ============================================
               SCHEDULE_NAMES_FROM_SCHEDULES=$(echo "$SCHEDULES_JSON" | jq -r '.items[].metadata.name')
               SCHEDULE_NAMES_FROM_BACKUPS=$(echo "$BACKUPS_JSON" | jq -r \
-                  '[.items[] | select(.status.phase == "FailedValidation") | (.metadata.labels["velero.io/schedule-name"] // empty)] | unique[]')
+                  "[.items[] | select($DELETABLE_BACKUP_FILTER) | (.metadata.labels[\"velero.io/schedule-name\"] // empty)] | unique[]")
 
               UNLABELED_FV_COUNT=$(echo "$BACKUPS_JSON" | jq \
-                  '[.items[] | select(.status.phase == "FailedValidation") | select((.metadata.labels["velero.io/schedule-name"] // "") == "")] | length')
+                  "[.items[] | select($DELETABLE_BACKUP_FILTER) | select((.metadata.labels[\"velero.io/schedule-name\"] // \"\") == \"\")] | length")
 
               CANDIDATES=$(printf '%s\n%s\n' "$SCHEDULE_NAMES_FROM_SCHEDULES" "$SCHEDULE_NAMES_FROM_BACKUPS" | grep -v '^$' | sort -u || true)
               CANDIDATE_COUNT=$(echo "$CANDIDATES" | grep -c . 2>/dev/null || true); CANDIDATE_COUNT=${CANDIDATE_COUNT:-0}
 
               echo "  Candidate schedules to evaluate:                    $CANDIDATE_COUNT"
-              echo "  FailedValidation backups without schedule-name label (always skipped): $UNLABELED_FV_COUNT"
+              echo "  Deletable backups without schedule-name label (always skipped): $UNLABELED_FV_COUNT"
               echo ""
 
               # Note: individual Backup names are intentionally not logged
@@ -137,6 +162,8 @@ spec:
               FAILED_SCHEDULES=0
               DELETED_BACKUPS=0
               FAILED_BACKUPS=0
+              DELETED_GC_BACKUPS=0
+              FAILED_GC_BACKUPS=0
               SKIPPED_HC_EXISTS=0
               SKIPPED_BSL_EXISTS=0
               SKIPPED_OWNED=0
@@ -164,12 +191,18 @@ spec:
                           continue
                       fi
 
-                      # Parse CLUSTER_ID from the schedule name (convention:
-                      # <cluster-id>-hourly, cluster ID is a 26-32 char
-                      # lowercase alphanumeric string). Conservative: skip
-                      # and report anything that doesn't confidently match
-                      # rather than guessing at a cluster ID.
-                      if [[ "$name" =~ ^([a-z0-9]{26,32})-hourly$ ]]; then
+                      # Parse CLUSTER_ID from the schedule name. Per-
+                      # HostedCluster Schedules are named
+                      # <cluster-id>-<suffix>, e.g. <id>-1-hourly,
+                      # <id>-6-hourly, <id>-daily, <id>-weekly; the cluster
+                      # ID is a 26-32 char lowercase alphanumeric string
+                      # (no dashes), so it is unambiguous. The suffix is
+                      # not restricted to a fixed list on purpose: the
+                      # HostedCluster and BSL absence checks below are what
+                      # make a candidate safe, not its suffix. Conservative:
+                      # skip and report anything that doesn't match rather
+                      # than guessing at a cluster ID.
+                      if [[ "$name" =~ ^([a-z0-9]{26,32})-[a-z0-9]+(-[a-z0-9]+)*$ ]]; then
                           CLUSTER_ID="${BASH_REMATCH[1]}"
                       else
                           echo "    SKIP: could not parse cluster ID from schedule name (manual review needed)"
@@ -248,35 +281,54 @@ spec:
                           echo "    INFO: Schedule object already absent; cleaning orphaned backups only"
                       fi
 
-                      # Do not delete this schedule's FailedValidation
-                      # backups if the Schedule itself failed to delete -
+                      # Do not delete this schedule's backups if the
+                      # Schedule itself failed to delete -
                       # avoid removing Backups while a (possibly transient)
                       # error left the Schedule in place; retry next run.
                       if [ "$SAFE_TO_DELETE_BACKUPS" = "false" ]; then
-                          echo "    SKIP: not deleting FailedValidation backups because Schedule deletion failed"
+                          echo "    SKIP: not deleting backups because Schedule deletion failed"
                           sleep 0.2
                           continue
                       fi
 
-                      # Delete FailedValidation backups for this schedule by
-                      # EXACT name only - never via a bare label selector,
-                      # since that would not be phase-aware and could match
-                      # backups in other phases (e.g. PartiallyFailed).
-                      BACKUP_NAMES=$(echo "$BACKUPS_JSON" | jq -r --arg n "$name" \
-                          '.items[] | select(.status.phase == "FailedValidation") | select(.metadata.labels["velero.io/schedule-name"] == $n) | .metadata.name')
-                      BACKUP_NAMES=${BACKUP_NAMES:-}
-                      if [ -n "$BACKUP_NAMES" ]; then
-                          while read -r bname; do
+                      # Delete this schedule's deletable backups (see
+                      # DELETABLE_BACKUP_FILTER) by EXACT name only - never
+                      # via a bare label selector, since that would not be
+                      # phase-aware and could match backups that must not be
+                      # touched (e.g. unexpired ones).
+                      # Deleting the Backup CR directly (instead of through a
+                      # DeleteBackupRequest) does not remove its data in
+                      # object storage or its EBS snapshots. That is
+                      # expected here: the BSL is gone, so Velero cannot
+                      # reach that data either; it is left to the bucket
+                      # lifecycle / snapshot retention outside the cluster.
+                      # Output: "<phase>\t<name>" so FailedValidation and
+                      # GC-stuck deletions are counted separately.
+                      BACKUP_LINES=$(echo "$BACKUPS_JSON" | jq -r --arg n "$name" \
+                          ".items[] | select($DELETABLE_BACKUP_FILTER) | select(.metadata.labels[\"velero.io/schedule-name\"] == \$n) | [.status.phase, .metadata.name] | @tsv")
+                      BACKUP_LINES=${BACKUP_LINES:-}
+                      if [ -n "$BACKUP_LINES" ]; then
+                          while IFS=$'\t' read -r bphase bname; do
                               [ -z "$bname" ] && continue
                               if oc delete backup "$bname" -n "$NAMESPACE" --request-timeout=30s --wait=false >/dev/null 2>&1; then
-                                  echo "    OK:   deleted Backup"
-                                  DELETED_BACKUPS=$((DELETED_BACKUPS + 1))
+                                  if [ "$bphase" = "FailedValidation" ]; then
+                                      echo "    OK:   deleted FailedValidation Backup"
+                                      DELETED_BACKUPS=$((DELETED_BACKUPS + 1))
+                                  else
+                                      echo "    OK:   deleted expired BSLNotFound Backup"
+                                      DELETED_GC_BACKUPS=$((DELETED_GC_BACKUPS + 1))
+                                  fi
                               else
-                                  echo "    FAIL: could not delete Backup"
-                                  FAILED_BACKUPS=$((FAILED_BACKUPS + 1))
+                                  if [ "$bphase" = "FailedValidation" ]; then
+                                      echo "    FAIL: could not delete FailedValidation Backup"
+                                      FAILED_BACKUPS=$((FAILED_BACKUPS + 1))
+                                  else
+                                      echo "    FAIL: could not delete expired BSLNotFound Backup"
+                                      FAILED_GC_BACKUPS=$((FAILED_GC_BACKUPS + 1))
+                                  fi
                               fi
                               sleep 0.2
-                          done <<< "$BACKUP_NAMES"
+                          done <<< "$BACKUP_LINES"
                       fi
 
                       sleep 0.2
@@ -294,23 +346,24 @@ spec:
               echo "  Candidates evaluated:               $CANDIDATE_COUNT"
               echo "  Schedules deleted:                  $DELETED_SCHEDULES  (failed: $FAILED_SCHEDULES)"
               echo "  FailedValidation backups deleted:   $DELETED_BACKUPS  (failed: $FAILED_BACKUPS)"
+              echo "  Expired BSLNotFound backups deleted: $DELETED_GC_BACKUPS  (failed: $FAILED_GC_BACKUPS)"
               echo "  Skipped - HostedCluster exists:     $SKIPPED_HC_EXISTS"
               echo "  Skipped - BSL exists:               $SKIPPED_BSL_EXISTS"
               echo "  Skipped - lookup error (HC/BSL):    $SKIPPED_LOOKUP_ERROR"
               echo "  Skipped - Schedule has owners:      $SKIPPED_OWNED"
               echo "  Skipped - unparseable cluster ID:   $SKIPPED_UNPARSEABLE"
               echo "  Skipped - static schedule:          $SKIPPED_STATIC"
-              echo "  Skipped - unlabeled FV backups:     $UNLABELED_FV_COUNT"
+              echo "  Skipped - unlabeled backups:        $UNLABELED_FV_COUNT"
               echo ""
-              echo "  Total deleted:                      $((DELETED_SCHEDULES + DELETED_BACKUPS))"
-              echo "  Total failures:                     $((FAILED_SCHEDULES + FAILED_BACKUPS))"
+              echo "  Total deleted:                      $((DELETED_SCHEDULES + DELETED_BACKUPS + DELETED_GC_BACKUPS))"
+              echo "  Total failures:                     $((FAILED_SCHEDULES + FAILED_BACKUPS + FAILED_GC_BACKUPS))"
               echo ""
               echo "End time: $(date -u '+%Y-%m-%d %H:%M:%S UTC')"
 
               # Fail the Job if any deletion failed, so partial cleanups
               # are recorded as failed Jobs (visible via `oc get jobs`)
               # rather than silently succeeding.
-              if [ "$FAILED_SCHEDULES" != "0" ] || [ "$FAILED_BACKUPS" != "0" ]; then
+              if [ "$FAILED_SCHEDULES" != "0" ] || [ "$FAILED_BACKUPS" != "0" ] || [ "$FAILED_GC_BACKUPS" != "0" ]; then
                   exit 1
               fi
           volumes:

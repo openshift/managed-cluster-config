@@ -32148,39 +32148,60 @@ objects:
                     \ get backups -n \"$NAMESPACE\" --request-timeout=30s -o json\
                     \ 2>/dev/null); then\n    echo \"ERROR: failed to list Backups\
                     \ in $NAMESPACE; aborting (fail-closed).\" >&2\n    exit 1\nfi\n\
-                    \nSCHEDULE_COUNT=$(echo \"$SCHEDULES_JSON\" | jq '.items | length')\n\
-                    FAILED_VALIDATION_COUNT=$(echo \"$BACKUPS_JSON\" | jq '[.items[]\
-                    \ | select(.status.phase == \"FailedValidation\")] | length')\n\
-                    \necho \"  Schedules found:            $SCHEDULE_COUNT\"\necho\
-                    \ \"  FailedValidation backups:   $FAILED_VALIDATION_COUNT\"\n\
-                    echo \"\"\n\nif [ \"$SCHEDULE_COUNT\" = \"0\" ] && [ \"$FAILED_VALIDATION_COUNT\"\
-                    \ = \"0\" ]; then\n    echo \"Nothing to evaluate. Exiting.\"\n\
-                    \    echo \"End time: $(date -u '+%Y-%m-%d %H:%M:%S UTC')\"\n\
-                    \    exit 0\nfi\n\n# ============================================\n\
+                    \n# Backups this job may delete (always by exact name, and only\n\
+                    # after the HostedCluster and BSL checks below):\n#   - FailedValidation\
+                    \ backups: created by a Schedule whose BSL\n#     no longer exists;\
+                    \ Velero never processes them further.\n#   - \"GC-stuck\" backups:\
+                    \ finished (Completed/PartiallyFailed/\n#     Failed), already\
+                    \ past status.expiration, and labelled\n#     velero.io/gc-failure=BSLNotFound\
+                    \ by Velero's GC controller.\n#     Velero only deletes an expired\
+                    \ Backup through its BSL; when\n#     the BSL does not exist it\
+                    \ adds this label and gives up\n#     (it may retry, but can never\
+                    \ succeed without the BSL),\n#     so these CRs stay in the cluster\
+                    \ forever.\n# The filter is kept in one place so the counts and\
+                    \ the delete\n# selection below always agree.\nDELETABLE_BACKUP_FILTER='\n\
+                    \  (.status.phase == \"FailedValidation\")\n  or (\n    ((.metadata.labels\
+                    \ // {})[\"velero.io/gc-failure\"] == \"BSLNotFound\")\n    and\
+                    \ (.status.phase == \"Completed\" or .status.phase == \"PartiallyFailed\"\
+                    \ or .status.phase == \"Failed\")\n    and ((.status.expiration\
+                    \ // \"\") != \"\")\n    and ((.status.expiration | fromdateiso8601)\
+                    \ < now)\n  )'\n\nSCHEDULE_COUNT=$(echo \"$SCHEDULES_JSON\" |\
+                    \ jq '.items | length')\nFAILED_VALIDATION_COUNT=$(echo \"$BACKUPS_JSON\"\
+                    \ | jq '[.items[] | select(.status.phase == \"FailedValidation\"\
+                    )] | length')\nGC_STUCK_COUNT=$(echo \"$BACKUPS_JSON\" | jq \"\
+                    [.items[] | select(($DELETABLE_BACKUP_FILTER) and (.status.phase\
+                    \ != \\\"FailedValidation\\\"))] | length\")\n\necho \"  Schedules\
+                    \ found:                          $SCHEDULE_COUNT\"\necho \" \
+                    \ FailedValidation backups:                 $FAILED_VALIDATION_COUNT\"\
+                    \necho \"  Expired backups with gc-failure=BSLNotFound: $GC_STUCK_COUNT\"\
+                    \necho \"\"\n\nif [ \"$SCHEDULE_COUNT\" = \"0\" ] && [ \"$FAILED_VALIDATION_COUNT\"\
+                    \ = \"0\" ] && [ \"$GC_STUCK_COUNT\" = \"0\" ]; then\n    echo\
+                    \ \"Nothing to evaluate. Exiting.\"\n    echo \"End time: $(date\
+                    \ -u '+%Y-%m-%d %H:%M:%S UTC')\"\n    exit 0\nfi\n\n# ============================================\n\
                     # Build candidate schedule name list\n# (union of existing Schedule\
-                    \ names + schedule-name\n#  labels referenced by FailedValidation\
-                    \ backups,\n#  covering the case where the Schedule itself is\n\
-                    #  already gone but orphaned backups remain)\n# ============================================\n\
-                    SCHEDULE_NAMES_FROM_SCHEDULES=$(echo \"$SCHEDULES_JSON\" | jq\
-                    \ -r '.items[].metadata.name')\nSCHEDULE_NAMES_FROM_BACKUPS=$(echo\
-                    \ \"$BACKUPS_JSON\" | jq -r \\\n    '[.items[] | select(.status.phase\
-                    \ == \"FailedValidation\") | (.metadata.labels[\"velero.io/schedule-name\"\
-                    ] // empty)] | unique[]')\n\nUNLABELED_FV_COUNT=$(echo \"$BACKUPS_JSON\"\
-                    \ | jq \\\n    '[.items[] | select(.status.phase == \"FailedValidation\"\
-                    ) | select((.metadata.labels[\"velero.io/schedule-name\"] // \"\
-                    \") == \"\")] | length')\n\nCANDIDATES=$(printf '%s\\n%s\\n' \"\
-                    $SCHEDULE_NAMES_FROM_SCHEDULES\" \"$SCHEDULE_NAMES_FROM_BACKUPS\"\
+                    \ names + schedule-name\n#  labels referenced by deletable backups\
+                    \ (see\n#  DELETABLE_BACKUP_FILTER), covering the case where the\n\
+                    #  Schedule itself is already gone but orphaned backups\n#  remain)\n\
+                    # ============================================\nSCHEDULE_NAMES_FROM_SCHEDULES=$(echo\
+                    \ \"$SCHEDULES_JSON\" | jq -r '.items[].metadata.name')\nSCHEDULE_NAMES_FROM_BACKUPS=$(echo\
+                    \ \"$BACKUPS_JSON\" | jq -r \\\n    \"[.items[] | select($DELETABLE_BACKUP_FILTER)\
+                    \ | (.metadata.labels[\\\"velero.io/schedule-name\\\"] // empty)]\
+                    \ | unique[]\")\n\nUNLABELED_FV_COUNT=$(echo \"$BACKUPS_JSON\"\
+                    \ | jq \\\n    \"[.items[] | select($DELETABLE_BACKUP_FILTER)\
+                    \ | select((.metadata.labels[\\\"velero.io/schedule-name\\\"]\
+                    \ // \\\"\\\") == \\\"\\\")] | length\")\n\nCANDIDATES=$(printf\
+                    \ '%s\\n%s\\n' \"$SCHEDULE_NAMES_FROM_SCHEDULES\" \"$SCHEDULE_NAMES_FROM_BACKUPS\"\
                     \ | grep -v '^$' | sort -u || true)\nCANDIDATE_COUNT=$(echo \"\
                     $CANDIDATES\" | grep -c . 2>/dev/null || true); CANDIDATE_COUNT=${CANDIDATE_COUNT:-0}\n\
                     \necho \"  Candidate schedules to evaluate:                  \
-                    \  $CANDIDATE_COUNT\"\necho \"  FailedValidation backups without\
-                    \ schedule-name label (always skipped): $UNLABELED_FV_COUNT\"\n\
-                    echo \"\"\n\n# Note: individual Backup names are intentionally\
-                    \ not logged\n# here (see \"No resource names in logs\" in the\
-                    \ README) - the\n# aggregate count above is the signal; inspect\
-                    \ the live\n# cluster for specifics if manual review is needed.\n\
-                    \nDELETED_SCHEDULES=0\nFAILED_SCHEDULES=0\nDELETED_BACKUPS=0\n\
-                    FAILED_BACKUPS=0\nSKIPPED_HC_EXISTS=0\nSKIPPED_BSL_EXISTS=0\n\
+                    \  $CANDIDATE_COUNT\"\necho \"  Deletable backups without schedule-name\
+                    \ label (always skipped): $UNLABELED_FV_COUNT\"\necho \"\"\n\n\
+                    # Note: individual Backup names are intentionally not logged\n\
+                    # here (see \"No resource names in logs\" in the README) - the\n\
+                    # aggregate count above is the signal; inspect the live\n# cluster\
+                    \ for specifics if manual review is needed.\n\nDELETED_SCHEDULES=0\n\
+                    FAILED_SCHEDULES=0\nDELETED_BACKUPS=0\nFAILED_BACKUPS=0\nDELETED_GC_BACKUPS=0\n\
+                    FAILED_GC_BACKUPS=0\nSKIPPED_HC_EXISTS=0\nSKIPPED_BSL_EXISTS=0\n\
                     SKIPPED_OWNED=0\nSKIPPED_UNPARSEABLE=0\nSKIPPED_STATIC=0\nSKIPPED_LOOKUP_ERROR=0\n\
                     \nif [ \"$CANDIDATE_COUNT\" = \"0\" ]; then\n    echo \"  No candidate\
                     \ schedules to evaluate.\"\nelse\n    IDX=0\n    while read -r\
@@ -32193,14 +32214,19 @@ objects:
                     \ \"$name\" == *-full-backup ]]; then\n            echo \"   \
                     \ SKIP: static schedule (ignored)\"\n            SKIPPED_STATIC=$((SKIPPED_STATIC\
                     \ + 1))\n            sleep 0.2\n            continue\n       \
-                    \ fi\n\n        # Parse CLUSTER_ID from the schedule name (convention:\n\
-                    \        # <cluster-id>-hourly, cluster ID is a 26-32 char\n \
-                    \       # lowercase alphanumeric string). Conservative: skip\n\
-                    \        # and report anything that doesn't confidently match\n\
-                    \        # rather than guessing at a cluster ID.\n        if [[\
-                    \ \"$name\" =~ ^([a-z0-9]{26,32})-hourly$ ]]; then\n         \
-                    \   CLUSTER_ID=\"${BASH_REMATCH[1]}\"\n        else\n        \
-                    \    echo \"    SKIP: could not parse cluster ID from schedule\
+                    \ fi\n\n        # Parse CLUSTER_ID from the schedule name. Per-\n\
+                    \        # HostedCluster Schedules are named\n        # <cluster-id>-<suffix>,\
+                    \ e.g. <id>-1-hourly,\n        # <id>-6-hourly, <id>-daily, <id>-weekly;\
+                    \ the cluster\n        # ID is a 26-32 char lowercase alphanumeric\
+                    \ string\n        # (no dashes), so it is unambiguous. The suffix\
+                    \ is\n        # not restricted to a fixed list on purpose: the\n\
+                    \        # HostedCluster and BSL absence checks below are what\n\
+                    \        # make a candidate safe, not its suffix. Conservative:\n\
+                    \        # skip and report anything that doesn't match rather\n\
+                    \        # than guessing at a cluster ID.\n        if [[ \"$name\"\
+                    \ =~ ^([a-z0-9]{26,32})-[a-z0-9]+(-[a-z0-9]+)*$ ]]; then\n   \
+                    \         CLUSTER_ID=\"${BASH_REMATCH[1]}\"\n        else\n  \
+                    \          echo \"    SKIP: could not parse cluster ID from schedule\
                     \ name (manual review needed)\"\n            SKIPPED_UNPARSEABLE=$((SKIPPED_UNPARSEABLE\
                     \ + 1))\n            sleep 0.2\n            continue\n       \
                     \ fi\n\n        # Fail-closed: an oc lookup error must NOT be\
@@ -32258,53 +32284,75 @@ objects:
                     \ + 1))\n                SAFE_TO_DELETE_BACKUPS=false\n      \
                     \      fi\n        else\n            echo \"    INFO: Schedule\
                     \ object already absent; cleaning orphaned backups only\"\n  \
-                    \      fi\n\n        # Do not delete this schedule's FailedValidation\n\
-                    \        # backups if the Schedule itself failed to delete -\n\
-                    \        # avoid removing Backups while a (possibly transient)\n\
-                    \        # error left the Schedule in place; retry next run.\n\
-                    \        if [ \"$SAFE_TO_DELETE_BACKUPS\" = \"false\" ]; then\n\
-                    \            echo \"    SKIP: not deleting FailedValidation backups\
-                    \ because Schedule deletion failed\"\n            sleep 0.2\n\
-                    \            continue\n        fi\n\n        # Delete FailedValidation\
-                    \ backups for this schedule by\n        # EXACT name only - never\
-                    \ via a bare label selector,\n        # since that would not be\
-                    \ phase-aware and could match\n        # backups in other phases\
-                    \ (e.g. PartiallyFailed).\n        BACKUP_NAMES=$(echo \"$BACKUPS_JSON\"\
-                    \ | jq -r --arg n \"$name\" \\\n            '.items[] | select(.status.phase\
-                    \ == \"FailedValidation\") | select(.metadata.labels[\"velero.io/schedule-name\"\
-                    ] == $n) | .metadata.name')\n        BACKUP_NAMES=${BACKUP_NAMES:-}\n\
-                    \        if [ -n \"$BACKUP_NAMES\" ]; then\n            while\
-                    \ read -r bname; do\n                [ -z \"$bname\" ] && continue\n\
-                    \                if oc delete backup \"$bname\" -n \"$NAMESPACE\"\
-                    \ --request-timeout=30s --wait=false >/dev/null 2>&1; then\n \
-                    \                   echo \"    OK:   deleted Backup\"\n      \
-                    \              DELETED_BACKUPS=$((DELETED_BACKUPS + 1))\n    \
-                    \            else\n                    echo \"    FAIL: could\
-                    \ not delete Backup\"\n                    FAILED_BACKUPS=$((FAILED_BACKUPS\
-                    \ + 1))\n                fi\n                sleep 0.2\n     \
-                    \       done <<< \"$BACKUP_NAMES\"\n        fi\n\n        sleep\
-                    \ 0.2\n    done <<< \"$CANDIDATES\"\nfi\n\n# ============================================\n\
-                    # Summary\n# ============================================\necho\
-                    \ \"\"\necho \"==============================================\"\
-                    \necho \"  CLEANUP COMPLETE\"\necho \"==============================================\"\
+                    \      fi\n\n        # Do not delete this schedule's backups if\
+                    \ the\n        # Schedule itself failed to delete -\n        #\
+                    \ avoid removing Backups while a (possibly transient)\n      \
+                    \  # error left the Schedule in place; retry next run.\n     \
+                    \   if [ \"$SAFE_TO_DELETE_BACKUPS\" = \"false\" ]; then\n   \
+                    \         echo \"    SKIP: not deleting backups because Schedule\
+                    \ deletion failed\"\n            sleep 0.2\n            continue\n\
+                    \        fi\n\n        # Delete this schedule's deletable backups\
+                    \ (see\n        # DELETABLE_BACKUP_FILTER) by EXACT name only\
+                    \ - never\n        # via a bare label selector, since that would\
+                    \ not be\n        # phase-aware and could match backups that must\
+                    \ not be\n        # touched (e.g. unexpired ones).\n        #\
+                    \ Deleting the Backup CR directly (instead of through a\n    \
+                    \    # DeleteBackupRequest) does not remove its data in\n    \
+                    \    # object storage or its EBS snapshots. That is\n        #\
+                    \ expected here: the BSL is gone, so Velero cannot\n        #\
+                    \ reach that data either; it is left to the bucket\n        #\
+                    \ lifecycle / snapshot retention outside the cluster.\n      \
+                    \  # Output: \"<phase>\\t<name>\" so FailedValidation and\n  \
+                    \      # GC-stuck deletions are counted separately.\n        BACKUP_LINES=$(echo\
+                    \ \"$BACKUPS_JSON\" | jq -r --arg n \"$name\" \\\n           \
+                    \ \".items[] | select($DELETABLE_BACKUP_FILTER) | select(.metadata.labels[\\\
+                    \"velero.io/schedule-name\\\"] == \\$n) | [.status.phase, .metadata.name]\
+                    \ | @tsv\")\n        BACKUP_LINES=${BACKUP_LINES:-}\n        if\
+                    \ [ -n \"$BACKUP_LINES\" ]; then\n            while IFS=$'\\t'\
+                    \ read -r bphase bname; do\n                [ -z \"$bname\" ]\
+                    \ && continue\n                if oc delete backup \"$bname\"\
+                    \ -n \"$NAMESPACE\" --request-timeout=30s --wait=false >/dev/null\
+                    \ 2>&1; then\n                    if [ \"$bphase\" = \"FailedValidation\"\
+                    \ ]; then\n                        echo \"    OK:   deleted FailedValidation\
+                    \ Backup\"\n                        DELETED_BACKUPS=$((DELETED_BACKUPS\
+                    \ + 1))\n                    else\n                        echo\
+                    \ \"    OK:   deleted expired BSLNotFound Backup\"\n         \
+                    \               DELETED_GC_BACKUPS=$((DELETED_GC_BACKUPS + 1))\n\
+                    \                    fi\n                else\n              \
+                    \      if [ \"$bphase\" = \"FailedValidation\" ]; then\n     \
+                    \                   echo \"    FAIL: could not delete FailedValidation\
+                    \ Backup\"\n                        FAILED_BACKUPS=$((FAILED_BACKUPS\
+                    \ + 1))\n                    else\n                        echo\
+                    \ \"    FAIL: could not delete expired BSLNotFound Backup\"\n\
+                    \                        FAILED_GC_BACKUPS=$((FAILED_GC_BACKUPS\
+                    \ + 1))\n                    fi\n                fi\n        \
+                    \        sleep 0.2\n            done <<< \"$BACKUP_LINES\"\n \
+                    \       fi\n\n        sleep 0.2\n    done <<< \"$CANDIDATES\"\n\
+                    fi\n\n# ============================================\n# Summary\n\
+                    # ============================================\necho \"\"\necho\
+                    \ \"==============================================\"\necho \"\
+                    \  CLEANUP COMPLETE\"\necho \"==============================================\"\
                     \necho \"\"\necho \"  Candidates evaluated:               $CANDIDATE_COUNT\"\
                     \necho \"  Schedules deleted:                  $DELETED_SCHEDULES\
                     \  (failed: $FAILED_SCHEDULES)\"\necho \"  FailedValidation backups\
                     \ deleted:   $DELETED_BACKUPS  (failed: $FAILED_BACKUPS)\"\necho\
-                    \ \"  Skipped - HostedCluster exists:     $SKIPPED_HC_EXISTS\"\
-                    \necho \"  Skipped - BSL exists:               $SKIPPED_BSL_EXISTS\"\
-                    \necho \"  Skipped - lookup error (HC/BSL):    $SKIPPED_LOOKUP_ERROR\"\
-                    \necho \"  Skipped - Schedule has owners:      $SKIPPED_OWNED\"\
-                    \necho \"  Skipped - unparseable cluster ID:   $SKIPPED_UNPARSEABLE\"\
-                    \necho \"  Skipped - static schedule:          $SKIPPED_STATIC\"\
-                    \necho \"  Skipped - unlabeled FV backups:     $UNLABELED_FV_COUNT\"\
+                    \ \"  Expired BSLNotFound backups deleted: $DELETED_GC_BACKUPS\
+                    \  (failed: $FAILED_GC_BACKUPS)\"\necho \"  Skipped - HostedCluster\
+                    \ exists:     $SKIPPED_HC_EXISTS\"\necho \"  Skipped - BSL exists:\
+                    \               $SKIPPED_BSL_EXISTS\"\necho \"  Skipped - lookup\
+                    \ error (HC/BSL):    $SKIPPED_LOOKUP_ERROR\"\necho \"  Skipped\
+                    \ - Schedule has owners:      $SKIPPED_OWNED\"\necho \"  Skipped\
+                    \ - unparseable cluster ID:   $SKIPPED_UNPARSEABLE\"\necho \"\
+                    \  Skipped - static schedule:          $SKIPPED_STATIC\"\necho\
+                    \ \"  Skipped - unlabeled backups:        $UNLABELED_FV_COUNT\"\
                     \necho \"\"\necho \"  Total deleted:                      $((DELETED_SCHEDULES\
-                    \ + DELETED_BACKUPS))\"\necho \"  Total failures:            \
-                    \         $((FAILED_SCHEDULES + FAILED_BACKUPS))\"\necho \"\"\n\
-                    echo \"End time: $(date -u '+%Y-%m-%d %H:%M:%S UTC')\"\n\n# Fail\
-                    \ the Job if any deletion failed, so partial cleanups\n# are recorded\
-                    \ as failed Jobs (visible via `oc get jobs`)\n# rather than silently\
-                    \ succeeding.\nif [ \"$FAILED_SCHEDULES\" != \"0\" ] || [ \"$FAILED_BACKUPS\"\
+                    \ + DELETED_BACKUPS + DELETED_GC_BACKUPS))\"\necho \"  Total failures:\
+                    \                     $((FAILED_SCHEDULES + FAILED_BACKUPS + FAILED_GC_BACKUPS))\"\
+                    \necho \"\"\necho \"End time: $(date -u '+%Y-%m-%d %H:%M:%S UTC')\"\
+                    \n\n# Fail the Job if any deletion failed, so partial cleanups\n\
+                    # are recorded as failed Jobs (visible via `oc get jobs`)\n# rather\
+                    \ than silently succeeding.\nif [ \"$FAILED_SCHEDULES\" != \"\
+                    0\" ] || [ \"$FAILED_BACKUPS\" != \"0\" ] || [ \"$FAILED_GC_BACKUPS\"\
                     \ != \"0\" ]; then\n    exit 1\nfi\n"
                 volumes:
                 - name: tmp
@@ -32436,17 +32484,29 @@ objects:
                     requests:
                       memory: 100Mi
                       cpu: 100m
+                  env:
+                  - name: DRY_RUN
+                    value: 'false'
+                  - name: ORPHAN_MIN_AGE_HOURS
+                    value: '24'
+                  - name: UNLINKED_MIN_AGE_DAYS
+                    value: '120'
                   command:
                   - bash
                   - -c
                   - "set -euo pipefail\n\nNAMESPACE=\"openshift-adp\"\nPREFIX=\"hourly-full-backup\"\
-                    \n\necho \"==============================================\"\n\
-                    echo \"  OADP VSC Cleanup Job\"\necho \"  Part A: Retain VSC cleanup\
+                    \nDRY_RUN=\"${DRY_RUN:-false}\"\nORPHAN_MIN_AGE_HOURS=\"${ORPHAN_MIN_AGE_HOURS:-24}\"\
+                    \nUNLINKED_MIN_AGE_DAYS=\"${UNLINKED_MIN_AGE_DAYS:-120}\"\n\n\
+                    echo \"==============================================\"\necho\
+                    \ \"  OADP VSC Cleanup Job\"\necho \"  Part A: Retain VSC cleanup\
                     \ (legacy)\"\necho \"  Part B: Hourly-full-backup cleanup (DBR/Backup/VSC/VS)\"\
-                    \necho \"==============================================\"\necho\
+                    \necho \"  Part C: Orphaned Velero CSI snapshots (VS/VSC)\"\n\
+                    echo \"==============================================\"\necho\
                     \ \"\"\necho \"Start time: $(date -u '+%Y-%m-%d %H:%M:%S UTC')\"\
-                    \necho \"\"\n\n# ============================================\n\
-                    # Gather Data (shared by Part A and Part B)\n# ============================================\n\
+                    \necho \"DRY_RUN=$DRY_RUN ORPHAN_MIN_AGE_HOURS=$ORPHAN_MIN_AGE_HOURS\
+                    \ UNLINKED_MIN_AGE_DAYS=$UNLINKED_MIN_AGE_DAYS\"\necho \"\"\n\n\
+                    # ============================================\n# Gather Data\
+                    \ (shared by Part A and Part B)\n# ============================================\n\
                     echo \"Gathering Kubernetes data...\"\n\n# --- Common: VSC and\
                     \ VS data (shared by Part A and B) ---\nTOTAL_VSC=$(oc get volumesnapshotcontents\
                     \ --no-headers 2>/dev/null | wc -l | tr -d ' ' || echo \"0\")\n\
@@ -32483,13 +32543,17 @@ objects:
                     B3\u2192B4) ---\"\necho \"  Hourly DBRs:          $HOURLY_DBR\"\
                     \necho \"  Hourly Backups:       $HOURLY_BACKUP\"\necho \"  Hourly\
                     \ VS:            $HOURLY_VS\"\necho \"  Hourly VSCs (Delete):\
-                    \ $HOURLY_VSC\"\necho \"\"\n\nif [ \"$RETAIN_VSC\" = \"0\" ] &&\
-                    \ [ \"$HOURLY_VSC\" = \"0\" ] && [ \"$HOURLY_DBR\" = \"0\" ] &&\
-                    \ [ \"$HOURLY_BACKUP\" = \"0\" ] && [ \"$HOURLY_VS\" = \"0\" ];\
-                    \ then\n    echo \"No Retain VSCs or hourly resources to clean.\
-                    \ Exiting.\"\n    echo \"End time: $(date -u '+%Y-%m-%d %H:%M:%S\
-                    \ UTC')\"\n    exit 0\nfi\n\nTOTAL_CLEANED=0\nTOTAL_FAILED=0\n\
-                    \nif [ \"$RETAIN_VSC\" != \"0\" ]; then\n\n# ============================================\n\
+                    \ $HOURLY_VSC\"\necho \"\"\n\n# Part C always runs (it gathers\
+                    \ its own data), so do not exit\n# early here; only decide whether\
+                    \ Parts A and B have work.\nRUN_PART_A=true\nRUN_PART_B=true\n\
+                    if [ \"$RETAIN_VSC\" = \"0\" ]; then\n    RUN_PART_A=false\nfi\n\
+                    if [ \"$HOURLY_VSC\" = \"0\" ] && [ \"$HOURLY_DBR\" = \"0\" ]\
+                    \ && [ \"$HOURLY_BACKUP\" = \"0\" ] && [ \"$HOURLY_VS\" = \"0\"\
+                    \ ]; then\n    RUN_PART_B=false\nfi\nif [ \"$DRY_RUN\" = \"true\"\
+                    \ ]; then\n    echo \"DRY_RUN=true: Parts A and B are skipped\
+                    \ (counts above are informational).\"\n    echo \"\"\n    RUN_PART_A=false\n\
+                    \    RUN_PART_B=false\nfi\n\nTOTAL_CLEANED=0\nTOTAL_FAILED=0\n\
+                    \nif [ \"$RUN_PART_A\" = \"true\" ]; then\n\n# ============================================\n\
                     # PART A: Retain VSC cleanup (legacy)\n# ============================================\n\
                     echo \"\"\necho \"==============================================\"\
                     \necho \"  PART A: Retain VSC cleanup\"\necho \"==============================================\"\
@@ -32634,15 +32698,16 @@ objects:
                     \ -l velero.io/backup-name -o json 2>/dev/null | \\\n    jq '[.items[]\
                     \ | select(.spec.deletionPolicy == \"Retain\")] | length' || echo\
                     \ \"0\")\necho \"Remaining Retain VSCs: $FINAL_REMAIN\"\n\nelse\n\
-                    \    echo \"\"\n    echo \"No Retain VSCs found. Skipping Part\
-                    \ A.\"\n    echo \"\"\nfi\n\n# ============================================\n\
+                    \    echo \"\"\n    echo \"Skipping Part A (no Retain VSCs, or\
+                    \ DRY_RUN).\"\n    echo \"\"\nfi\n\n# ============================================\n\
                     # PART B: Hourly-full-backup cleanup\n# Order: DBR -> Backup ->\
                     \ VSC (no VS) -> VS+VSC (cascade) -> orphaned VS -> Safeguard\n\
                     # ============================================\nCLEANED_DBR=0\n\
                     FAILED_DBR=0\nCLEANED_BACKUP=0\nFAILED_BACKUP=0\nCLEANED_DIRECT_H=0\n\
                     FAILED_DIRECT_H=0\nCLEANED_VS_H=0\nFAILED_VS_H=0\nCLEANED_VS_ORPHAN_H=0\n\
                     FAILED_VS_ORPHAN_H=0\nCLEANED_FINAL_H=0\nFAILED_FINAL_H=0\nCLEANED_VS_SAFE_H=0\n\
-                    FAILED_VS_SAFE_H=0\n\necho \"\"\necho \"==============================================\"\
+                    FAILED_VS_SAFE_H=0\n\nif [ \"$RUN_PART_B\" = \"true\" ]; then\n\
+                    \necho \"\"\necho \"==============================================\"\
                     \necho \"  PART B: Hourly-full-backup cleanup\"\necho \"==============================================\"\
                     \necho \"\"\n\n# --- B1: Delete hourly DeleteBackupRequests ---\n\
                     echo \"B1: Deleting hourly DBRs...\"\nDBR_LIST=$(echo \"$DBR_JSON\"\
@@ -32833,14 +32898,199 @@ objects:
                     \ + 1))\n            fi\n        fi\n        sleep 0.2\n    done\
                     \ <<< \"$REMAINING_VS_H\"\nfi\necho \"\"\necho \"  Safeguard VS:\
                     \ $CLEANED_VS_SAFE_H OK, $FAILED_VS_SAFE_H FAILED\"\n\nrm -f \"\
-                    $HOURLY_VSC_NO_VS\" \"$HOURLY_VSC_WITH_VS\"\n\n# ============================================\n\
-                    # COMBINED SUMMARY\n# ============================================\n\
-                    TOTAL_CLEANED_H=$((CLEANED_DBR + CLEANED_BACKUP + CLEANED_DIRECT_H\
-                    \ + CLEANED_VS_H + CLEANED_VS_ORPHAN_H + CLEANED_FINAL_H + CLEANED_VS_SAFE_H))\n\
-                    TOTAL_FAILED_H=$((FAILED_DBR + FAILED_BACKUP + FAILED_DIRECT_H\
-                    \ + FAILED_VS_H + FAILED_VS_ORPHAN_H + FAILED_FINAL_H + FAILED_VS_SAFE_H))\n\
+                    $HOURLY_VSC_NO_VS\" \"$HOURLY_VSC_WITH_VS\"\n\nelse\n    echo\
+                    \ \"\"\n    echo \"Skipping Part B (no hourly-full-backup resources,\
+                    \ or DRY_RUN).\"\n    echo \"\"\nfi\n\n# ============================================\n\
+                    # PART C: Orphaned Velero CSI snapshots\n#\n# Background: for\
+                    \ every PVC in a backup (on MCs: the etcd PVCs of\n# each hosted\
+                    \ control plane) Velero creates a VolumeSnapshot (VS,\n# named\
+                    \ \"velero-<pvc>-<random>\", labelled velero.io/backup-name)\n\
+                    # and the CSI snapshot controller creates its VolumeSnapshotContent\n\
+                    # (VSC) plus the EBS snapshot. Velero removes the VS/VSC from\
+                    \ the\n# cluster only in the backup's Finalizing phase (it sets\
+                    \ the VSC to\n# Retain and deletes VSC and VS; the EBS snapshot\
+                    \ is kept and tracked\n# in the backup tarball). If that step\
+                    \ does not happen (Velero pod\n# restart, failed/timed-out item\
+                    \ operation, Backup CR deleted\n# directly, ...) the VS/VSC stay\
+                    \ in the cluster forever:\n#   - Velero GC/DeleteBackupRequest\
+                    \ only removes leftover VS when the\n#     backup tarball cannot\
+                    \ be downloaded;\n#   - Part A only handles labelled Retain VSCs\
+                    \ and Part B only the\n#     legacy hourly-full-backup schedule.\n\
+                    # See README \"Part C\" for details and observed examples.\n#\n\
+                    # What Part C removes:\n#   C1 VS labelled velero.io/backup-name\
+                    \ whose Backup no longer exists\n#      -> set its VSC to Delete,\
+                    \ delete the VS (the snapshot controller\n#         then deletes\
+                    \ the VSC and the EBS snapshot)\n#   C2 VS whose Backup still\
+                    \ exists and is Completed/PartiallyFailed\n#      -> same as Velero\
+                    \ would have done: set VSC to Retain, delete VSC,\n#         delete\
+                    \ VS. The EBS snapshot is kept (the Backup may still be\n#   \
+                    \      restored) and Velero deletes it when the Backup expires.\n\
+                    #   C3 labelled VSC with Delete policy whose VS no longer exists:\n\
+                    #      same rules as C1 (Backup gone) / C2 (Backup completed)\n\
+                    #   C4 VSC without velero.io/backup-name whose VS no longer exists\
+                    \ and\n#      whose VS name starts with \"velero-\", older than\n\
+                    #      UNLINKED_MIN_AGE_DAYS -> set to Delete, delete the VSC\n\
+                    #\n# Never touched:\n#   - anything younger than ORPHAN_MIN_AGE_HOURS\n\
+                    #   - VS/VSC of Backups still running (New/Queued/InProgress/\n\
+                    #     WaitingForPluginOperations*/Finalizing*)\n#   - VS/VSC of\
+                    \ Backups in Failed/FailedValidation/Deleting: these\n#     usually\
+                    \ have no tarball, and in that case Velero's\n#     DeleteBackupRequest\
+                    \ removes their VS when the Backup expires.\n#     They are reported\
+                    \ as SKIP so they can be reviewed.\n#   - VS/VSC created by restores\
+                    \ (label velero.io/restore-name)\n#   - VS/VSC not created by\
+                    \ Velero, or already being deleted\n#   - labelled Retain VSCs\
+                    \ (Part A)\n#   - VS whose backup label is 63 chars long without\
+                    \ a\n#     velero.io/backup-uid label (Velero truncates long label\
+                    \ values,\n#     so the Backup cannot be matched reliably): reported\
+                    \ as SKIP\n# Finalizers are never removed here, so the CSI driver\
+                    \ always handles\n# the EBS snapshot. Fail-closed: if Backups,\
+                    \ VS or VSC cannot be\n# listed, Part C does nothing.\n# ============================================\n\
+                    CLEANED_C=0\nFAILED_C=0\nSKIPPED_C=0\nPLANNED_C=0\nPART_C_RAN=false\n\
                     \necho \"\"\necho \"==============================================\"\
-                    \necho \"  CLEANUP COMPLETE\"\necho \"==============================================\"\
+                    \necho \"  PART C: Orphaned Velero CSI snapshots\"\necho \"==============================================\"\
+                    \necho \"\"\n\nC_DIR=$(mktemp -d)\nif oc get backups -n \"$NAMESPACE\"\
+                    \ --request-timeout=60s -o json > \"$C_DIR/backups.json\" 2>/dev/null\
+                    \ \\\n    && oc get volumesnapshots -A --request-timeout=60s -o\
+                    \ json > \"$C_DIR/vs.json\" 2>/dev/null \\\n    && oc get volumesnapshotcontents\
+                    \ --request-timeout=60s -o json > \"$C_DIR/vsc.json\" 2>/dev/null;\
+                    \ then\n    PART_C_RAN=true\nelse\n    echo \"  ERROR: failed\
+                    \ to list Backups/VolumeSnapshots/VolumeSnapshotContents; skipping\
+                    \ Part C (fail-closed).\"\n    FAILED_C=$((FAILED_C + 1))\nfi\n\
+                    \nif [ \"$PART_C_RAN\" = \"true\" ]; then\n    echo \"C0: Classifying\
+                    \ Velero VolumeSnapshots / VolumeSnapshotContents...\"\n    #\
+                    \ Output TSV: action kind namespace name vsc reason\n    #   action:\
+                    \ DELETE_WITH_SNAPSHOT | DELETE_KEEP_SNAPSHOT | SKIP\n    C_PLAN=$(jq\
+                    \ -r -n \\\n        --slurpfile b \"$C_DIR/backups.json\" \\\n\
+                    \        --slurpfile vs \"$C_DIR/vs.json\" \\\n        --slurpfile\
+                    \ vsc \"$C_DIR/vsc.json\" \\\n        --argjson minAge \"$((ORPHAN_MIN_AGE_HOURS\
+                    \ * 3600))\" \\\n        --argjson unlinkedAge \"$((UNLINKED_MIN_AGE_DAYS\
+                    \ * 86400))\" '\n      def age: (now - (.metadata.creationTimestamp\
+                    \ | fromdateiso8601));\n      def lbl($k): ((.metadata.labels\
+                    \ // {})[$k]);\n      def has_tarball: (. == \"Completed\" or\
+                    \ . == \"PartiallyFailed\");\n      def inflight: (. == \"\" or\
+                    \ . == \"New\" or . == \"Queued\" or . == \"ReadyToStart\"\n \
+                    \                    or . == \"InProgress\" or startswith(\"WaitingForPluginOperations\"\
+                    )\n                     or startswith(\"Finalizing\"));\n    \
+                    \  def classify($bk; $bn; $bu):\n        if $bk == null then\n\
+                    \          (if ($bu == \"\" and ($bn | length) >= 63)\n      \
+                    \     then [\"SKIP\", \"backup label may be truncated; cannot\
+                    \ match Backup\"]\n           else [\"DELETE_WITH_SNAPSHOT\",\
+                    \ \"backup not found\"] end)\n        elif ($bk.phase | has_tarball)\
+                    \ then [\"DELETE_KEEP_SNAPSHOT\", \"backup \\($bk.phase), not\
+                    \ finalized\"]\n        elif ($bk.phase | inflight) then empty\n\
+                    \        else [\"SKIP\", \"backup \\($bk.phase), left to DeleteBackupRequest\"\
+                    ] end;\n      ($b[0].items | map({key: .metadata.name, value:\
+                    \ {phase: (.status.phase // \"\")}}) | from_entries) as $byName\n\
+                    \      | ($b[0].items | map({key: .metadata.uid, value: {phase:\
+                    \ (.status.phase // \"\")}}) | from_entries) as $byUid\n     \
+                    \ | ($vs[0].items | map({key: \"\\(.metadata.namespace)/\\(.metadata.name)\"\
+                    , value: true}) | from_entries) as $vsExists\n      | (\n    \
+                    \      # C1/C2: VolumeSnapshots created by Velero backups\n  \
+                    \        ( $vs[0].items[]\n            | select(lbl(\"velero.io/backup-name\"\
+                    ) != null)\n            | select(lbl(\"velero.io/restore-name\"\
+                    ) == null)\n            | select(.metadata.deletionTimestamp ==\
+                    \ null)\n            | select(age >= $minAge)\n            | .\
+                    \ as $s\n            | ($s | lbl(\"velero.io/backup-name\")) as\
+                    \ $bn\n            | (($s | lbl(\"velero.io/backup-uid\")) //\
+                    \ \"\") as $bu\n            | (if $bu != \"\" then $byUid[$bu]\
+                    \ else $byName[$bn] end) as $bk\n            | classify($bk; $bn;\
+                    \ $bu) as $d\n            | [$d[0], \"VS\", $s.metadata.namespace,\
+                    \ $s.metadata.name,\n               ($s.status.boundVolumeSnapshotContentName\
+                    \ // \"-\"), $d[1]] ),\n          # C3/C4: VolumeSnapshotContents\
+                    \ whose VolumeSnapshot is gone\n          ( $vsc[0].items[]\n\
+                    \            | select(.metadata.deletionTimestamp == null)\n \
+                    \           | select(lbl(\"velero.io/restore-name\") == null)\n\
+                    \            | (.spec.volumeSnapshotRef.namespace // \"\") as\
+                    \ $rns\n            | (.spec.volumeSnapshotRef.name // \"\") as\
+                    \ $rn\n            | select($vsExists[\"\\($rns)/\\($rn)\"] !=\
+                    \ true)\n            | . as $c\n            | ($c | lbl(\"velero.io/backup-name\"\
+                    )) as $bn\n            | if $bn == null then\n               \
+                    \ # C4: unlabelled; only VSCs created for a Velero VS\n      \
+                    \          select($rn | startswith(\"velero-\"))\n           \
+                    \     | if ($c | age) >= $unlinkedAge\n                  then\
+                    \ [\"DELETE_WITH_SNAPSHOT\", \"VSC\", \"-\", $c.metadata.name,\
+                    \ $c.metadata.name,\n                        \"unlabelled Velero\
+                    \ VSC, VS gone, older than \\($unlinkedAge / 86400 | floor)d\"\
+                    ]\n                  else [\"SKIP\", \"VSC\", \"-\", $c.metadata.name,\
+                    \ $c.metadata.name,\n                        \"unlabelled Velero\
+                    \ VSC, VS gone, younger than \\($unlinkedAge / 86400 | floor)d\"\
+                    ] end\n              else\n                # C3: labelled; Retain\
+                    \ ones are handled by Part A\n                select($c.spec.deletionPolicy\
+                    \ == \"Delete\")\n                | select(($c | age) >= $minAge)\n\
+                    \                | ((($c | lbl(\"velero.io/backup-uid\")) // \"\
+                    \")) as $bu\n                | (if $bu != \"\" then $byUid[$bu]\
+                    \ else $byName[$bn] end) as $bk\n                | classify($bk;\
+                    \ $bn; $bu) as $d\n                | [$d[0], \"VSC\", \"-\", $c.metadata.name,\
+                    \ $c.metadata.name, $d[1]]\n              end )\n        )\n \
+                    \     | @tsv') || {\n        echo \"  ERROR: failed to classify\
+                    \ resources; skipping Part C actions.\"\n        C_PLAN=\"\"\n\
+                    \        FAILED_C=$((FAILED_C + 1))\n    }\n    C_PLAN=${C_PLAN:-}\n\
+                    \    C_COUNT=$(echo \"$C_PLAN\" | grep -c . 2>/dev/null || true);\
+                    \ C_COUNT=${C_COUNT:-0}\n    echo \"  Candidates: $C_COUNT\"\n\
+                    \    if [ \"$C_COUNT\" != \"0\" ]; then\n        echo \"$C_PLAN\"\
+                    \ | cut -f1,2 | sort | uniq -c | sed 's/^/    /'\n    fi\n   \
+                    \ echo \"\"\n\n    # Patch helper (VSC deletion policy)\n    set_policy()\
+                    \ {\n        oc patch volumesnapshotcontent \"$1\" --request-timeout=30s\
+                    \ \\\n            --type merge -p \"{\\\"spec\\\":{\\\"deletionPolicy\\\
+                    \":\\\"$2\\\"}}\" >/dev/null 2>&1\n    }\n\n    echo \"C1-C4:\
+                    \ Processing candidates...\"\n    IDX=0\n    while IFS=$'\\t'\
+                    \ read -r action kind ns name vsc reason; do\n        [ -z \"\
+                    $action\" ] && continue\n        IDX=$((IDX + 1))\n        if\
+                    \ [ \"$kind\" = \"VS\" ]; then target=\"VS $ns/$name (VSC $vsc)\"\
+                    ; else target=\"VSC $name\"; fi\n\n        if [ \"$action\" =\
+                    \ \"SKIP\" ]; then\n            echo \"  [$IDX/$C_COUNT] SKIP\
+                    \ $target: $reason\"\n            SKIPPED_C=$((SKIPPED_C + 1))\n\
+                    \            continue\n        fi\n        if [ \"$DRY_RUN\" =\
+                    \ \"true\" ]; then\n            echo \"  [$IDX/$C_COUNT] DRY-RUN\
+                    \ $action $target: $reason\"\n            PLANNED_C=$((PLANNED_C\
+                    \ + 1))\n            continue\n        fi\n\n        OK=false\n\
+                    \        case \"$action/$kind\" in\n            DELETE_WITH_SNAPSHOT/VS)\n\
+                    \                # Cascade: VS -> VSC (Delete) -> cloud snapshot\n\
+                    \                if [ \"$vsc\" = \"-\" ] || set_policy \"$vsc\"\
+                    \ Delete; then\n                    oc delete volumesnapshot \"\
+                    $name\" -n \"$ns\" --request-timeout=30s --wait=false >/dev/null\
+                    \ 2>&1 && OK=true\n                fi\n                ;;\n  \
+                    \          DELETE_KEEP_SNAPSHOT/VS)\n                # Same order\
+                    \ as Velero (DeleteReadyVolumeSnapshot): keep cloud snapshot\n\
+                    \                if [ \"$vsc\" = \"-\" ]; then\n             \
+                    \       oc delete volumesnapshot \"$name\" -n \"$ns\" --request-timeout=30s\
+                    \ --wait=false >/dev/null 2>&1 && OK=true\n                elif\
+                    \ set_policy \"$vsc\" Retain; then\n                    if oc\
+                    \ delete volumesnapshotcontent \"$vsc\" --request-timeout=30s\
+                    \ --wait=false >/dev/null 2>&1; then\n                       \
+                    \ oc delete volumesnapshot \"$name\" -n \"$ns\" --request-timeout=30s\
+                    \ --wait=false >/dev/null 2>&1 && OK=true\n                  \
+                    \  else\n                        # Do not leave a Retain VSC behind\
+                    \ (Part A would delete its cloud snapshot)\n                 \
+                    \       set_policy \"$vsc\" Delete || true\n                 \
+                    \   fi\n                fi\n                ;;\n            DELETE_WITH_SNAPSHOT/VSC)\n\
+                    \                if set_policy \"$name\" Delete; then\n      \
+                    \              oc delete volumesnapshotcontent \"$name\" --request-timeout=30s\
+                    \ --wait=false >/dev/null 2>&1 && OK=true\n                fi\n\
+                    \                ;;\n            DELETE_KEEP_SNAPSHOT/VSC)\n \
+                    \               if set_policy \"$name\" Retain; then\n       \
+                    \             if oc delete volumesnapshotcontent \"$name\" --request-timeout=30s\
+                    \ --wait=false >/dev/null 2>&1; then\n                       \
+                    \ OK=true\n                    else\n                        set_policy\
+                    \ \"$name\" Delete || true\n                    fi\n         \
+                    \       fi\n                ;;\n        esac\n\n        if [ \"\
+                    $OK\" = \"true\" ]; then\n            echo \"  [$IDX/$C_COUNT]\
+                    \ OK   $action $target: $reason\"\n            CLEANED_C=$((CLEANED_C\
+                    \ + 1))\n        else\n            echo \"  [$IDX/$C_COUNT] FAIL\
+                    \ $action $target: $reason\"\n            FAILED_C=$((FAILED_C\
+                    \ + 1))\n        fi\n        sleep 0.2\n    done <<< \"$C_PLAN\"\
+                    \n    echo \"\"\n    echo \"  Part C: $CLEANED_C OK, $FAILED_C\
+                    \ FAILED, $SKIPPED_C SKIPPED, $PLANNED_C PLANNED (dry-run)\"\n\
+                    \    echo \"  Note: deletions are asynchronous; finalizers are\
+                    \ left to the snapshot controller.\"\nfi\nrm -rf \"$C_DIR\"\n\n\
+                    # ============================================\n# COMBINED SUMMARY\n\
+                    # ============================================\nTOTAL_CLEANED_H=$((CLEANED_DBR\
+                    \ + CLEANED_BACKUP + CLEANED_DIRECT_H + CLEANED_VS_H + CLEANED_VS_ORPHAN_H\
+                    \ + CLEANED_FINAL_H + CLEANED_VS_SAFE_H))\nTOTAL_FAILED_H=$((FAILED_DBR\
+                    \ + FAILED_BACKUP + FAILED_DIRECT_H + FAILED_VS_H + FAILED_VS_ORPHAN_H\
+                    \ + FAILED_FINAL_H + FAILED_VS_SAFE_H))\n\necho \"\"\necho \"\
+                    ==============================================\"\necho \"  CLEANUP\
+                    \ COMPLETE\"\necho \"==============================================\"\
                     \necho \"\"\necho \"  --- Part A: Retain ---\"\necho \"  Retain\
                     \ VSCs found:       $RETAIN_VSC\"\necho \"  Total cleaned (Retain):\
                     \  $TOTAL_CLEANED\"\necho \"  Failures (Retain):       $TOTAL_FAILED\"\
@@ -32855,11 +33105,16 @@ objects:
                     \  (failed: $FAILED_FINAL_H)\"\necho \"  VS safeguard (B4b): \
                     \     $CLEANED_VS_SAFE_H  (failed: $FAILED_VS_SAFE_H)\"\necho\
                     \ \"  Total cleaned (Hourly):  $TOTAL_CLEANED_H\"\necho \"  Failures\
-                    \ (Hourly):       $TOTAL_FAILED_H\"\necho \"\"\necho \"  --- Grand\
-                    \ Total ---\"\necho \"  Total cleaned:           $((TOTAL_CLEANED\
-                    \ + TOTAL_CLEANED_H))\"\necho \"  Total failures:          $((TOTAL_FAILED\
-                    \ + TOTAL_FAILED_H))\"\necho \"\"\necho \"End time: $(date -u\
-                    \ '+%Y-%m-%d %H:%M:%S UTC')\"\n"
+                    \ (Hourly):       $TOTAL_FAILED_H\"\necho \"\"\necho \"  --- Part\
+                    \ C: Orphaned Velero CSI snapshots ---\"\necho \"  Cleaned:  \
+                    \               $CLEANED_C\"\necho \"  Failures:             \
+                    \   $FAILED_C\"\necho \"  Skipped (manual review): $SKIPPED_C\"\
+                    \necho \"  Planned (dry-run):       $PLANNED_C\"\necho \"\"\n\
+                    echo \"  --- Grand Total ---\"\necho \"  Total cleaned:      \
+                    \     $((TOTAL_CLEANED + TOTAL_CLEANED_H + CLEANED_C))\"\necho\
+                    \ \"  Total failures:          $((TOTAL_FAILED + TOTAL_FAILED_H\
+                    \ + FAILED_C))\"\necho \"\"\necho \"End time: $(date -u '+%Y-%m-%d\
+                    \ %H:%M:%S UTC')\"\n"
                 serviceAccountName: oadp-vsc-cleanup
                 restartPolicy: Never
 - apiVersion: hive.openshift.io/v1
