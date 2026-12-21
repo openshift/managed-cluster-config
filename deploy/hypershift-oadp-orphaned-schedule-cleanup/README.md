@@ -1,6 +1,6 @@
 # OADP Orphaned Schedule Cleanup CronJob
 
-Kubernetes CronJob to clean up orphaned Velero `Schedule` resources and their associated `FailedValidation` `Backup` resources on HyperShift Management Clusters.
+Kubernetes CronJob to clean up orphaned Velero `Schedule` resources and their associated `Backup` resources on HyperShift Management Clusters. It deletes two kinds of Backup: `FailedValidation` ones, and expired ones that Velero's garbage collector can no longer delete (`velero.io/gc-failure=BSLNotFound`).
 
 ## Background
 
@@ -10,24 +10,38 @@ This job implements the safe-cleanup recommendations from the `OADPBackupCRAccum
 
 The alert fires when more than 100 Velero `Backup` CRs sit in a non-terminal phase (`Failed`, `PartiallyFailed`, `FailedValidation`, `Finalizing`, `Deleting`) for over an hour in the `openshift-adp` namespace on an HCP management cluster. A common root cause is a per-HostedCluster backup `Schedule` that still references a `BackupStorageLocation` (BSL) which no longer exists (`BSLNotFound`) — typically because the HostedCluster itself has since been deleted and its BSL/Schedule were never cleaned up.
 
+The same missing BSL also blocks Velero's own garbage collection. When a Backup reaches `status.expiration`, Velero deletes it through its BSL. If the BSL does not exist, the GC controller only adds the label `velero.io/gc-failure=BSLNotFound`. It can never succeed without the BSL (retries hit the same error), so the expired Backup CR stays in the cluster forever. On integration MCs, which create and delete many short-lived test clusters, this was observed to accumulate thousands of Backup CRs (December 2026: about 1,700 on a single MC). These Backups are in a terminal phase, so they do not trigger `OADPBackupCRAccumulation`, but they inflate the Backup count and Velero's work on every sync.
+
+Before this change, the cluster-ID regex only matched `<cluster-id>-hourly`. The per-HostedCluster Schedules are actually named `<cluster-id>-1-hourly`, `<cluster-id>-6-hourly`, `<cluster-id>-daily` and `<cluster-id>-weekly`, so every candidate was reported as "unparseable" and nothing was ever cleaned. The regex now accepts any `<cluster-id>-<suffix>` name. The HostedCluster and BSL absence checks, not the suffix, are what make a candidate safe.
+
 ## What This CronJob Does
 
-The job evaluates every candidate Schedule (existing Schedules, plus any Schedule name still referenced by a `FailedValidation` Backup's `velero.io/schedule-name` label even if the Schedule object itself is gone) against this decision matrix:
+A Backup is **deletable** by this job (once the checks below pass) if it is either:
+
+- in phase `FailedValidation`, or
+- **GC-stuck**: in a finished phase (`Completed`, `PartiallyFailed`, `Failed`), past its `status.expiration`, and labelled `velero.io/gc-failure=BSLNotFound`.
+
+Backups that are still running, or that have not expired yet, are never deletable. Unexpired Backups of a removed BSL become GC-stuck once they expire (Velero labels them) and are cleaned on a later run.
+
+The job evaluates every candidate Schedule name against the decision matrix below. Candidates are the existing Schedules, plus any Schedule name still referenced by a deletable Backup's `velero.io/schedule-name` label, even if the Schedule object itself is gone.
 
 | BSL exists? | Schedule exists? | Schedule has ownerReferences? | Action |
 |---|---|---|---|
 | Yes | — | — | **Skip** — not the BSLNotFound scenario; flag for manual review |
 | No | No | — (backups unlabeled) | **Skip** — cannot safely target with a phase-aware, exact-name delete |
-| No | No | — (backups labeled) | **Delete** the orphaned `FailedValidation` Backups only (no Schedule object to remove) |
+| No | No | — (backups labeled) | **Delete** the orphaned deletable Backups only (no Schedule object to remove) |
 | No | Yes | Yes | **Skip** — flag for manual investigation, never delete owned Schedules |
-| No | Yes | No | **Delete** both the Schedule and its `FailedValidation` Backups |
+| No | Yes | No | **Delete** both the Schedule and its deletable Backups |
+
+In every row the HostedCluster with the parsed cluster ID must also be confirmed absent. Otherwise the candidate is skipped.
 
 Additional safety rules enforced by the script:
 
 - **Static schedules are ignored**: any Schedule name matching `*-full-backup` (e.g. `daily-full-backup`, `weekly-full-backup`) is permanent, cluster-agnostic infrastructure, not a per-HostedCluster orphan candidate. These are quietly skipped up front and are **not** counted as needing manual review.
-- **Cluster ID parsing**: the `CLUSTER_ID` used to check for a live HostedCluster is parsed directly from the Schedule name (convention: `<cluster-id>-hourly`, where the cluster ID is a 26-32 character lowercase alphanumeric string). If a name doesn't confidently match this pattern (and isn't a static schedule per above), the job **skips it and reports it for manual review** rather than guessing.
-- **Exact-name deletes only**: Backup deletions always target explicit Backup CR names, never a bare `-l velero.io/schedule-name=<name>` label selector — that selector is not phase-aware and could otherwise catch backups in other non-terminal phases (e.g. `PartiallyFailed`) that must not be touched.
-- **Unlabeled backups are never deleted**: `FailedValidation` Backups with no `velero.io/schedule-name` label are always skipped and reported only.
+- **Cluster ID parsing**: the `CLUSTER_ID` used to check for a live HostedCluster is parsed directly from the Schedule name (convention: `<cluster-id>-<suffix>`, e.g. `-1-hourly`, `-6-hourly`, `-daily`, `-weekly`. The cluster ID is a 26-32 character lowercase alphanumeric string without dashes, so the split is unambiguous). If a name doesn't confidently match this pattern (and isn't a static schedule per above), the job **skips it and reports it for manual review** rather than guessing.
+- **Exact-name deletes only**: Backup deletions always target explicit Backup CR names, never a bare `-l velero.io/schedule-name=<name>` label selector — that selector is not phase-aware and could otherwise catch backups that must not be touched (e.g. unexpired or running ones).
+- **Unlabeled backups are never deleted**: deletable Backups with no `velero.io/schedule-name` label are always skipped and reported only.
+- **Backup data outside the cluster is not touched**: Backups are deleted as CRs, not through a `DeleteBackupRequest`, so their objects in S3 and their EBS snapshots are not removed. That is inherent: the BSL is gone, so Velero cannot reach that data either. It is left to the bucket lifecycle and snapshot retention outside the cluster.
 
 ### Checks performed per candidate Schedule name
 
@@ -39,7 +53,7 @@ Additional safety rules enforced by the script:
 | 4 | `oc get backupstoragelocation ${SCHEDULE_NAME} -n openshift-adp` — skip if the BSL still exists; if the lookup fails for any reason other than a confirmed `NotFound`, skip and flag for manual review rather than assuming the BSL is absent |
 | 5 | If the Schedule object still exists, check `ownerReferences` — skip + flag if owned |
 | 6 | Delete the Schedule (if present); if that delete fails, skip Backup deletion for this candidate this run (retry next run) rather than deleting Backups out from under a Schedule that failed to delete |
-| 7 | Delete each matching `FailedValidation` Backup by exact name |
+| 7 | Delete each matching deletable Backup (`FailedValidation` or GC-stuck) by exact name; the two kinds are counted separately in the summary |
 
 ### Summary
 
@@ -61,7 +75,7 @@ This CronJob is deployed via SelectorSyncSet to all non-FedRAMP Management Clust
 |------|---------|
 | `01-serviceaccount.yaml` | ServiceAccount for the CronJob (in `openshift-adp` namespace) |
 | `02-clusterrole.yaml` | Cluster-scoped RBAC: HostedCluster get/list only (HostedClusters live outside `openshift-adp`) |
-| `02-role.yaml` | Namespaced RBAC (in `openshift-adp`): Schedule get/list/delete, Backup get/list/delete, BackupStorageLocation get/list |
+| `02-role.yaml` | Namespaced RBAC (in `openshift-adp`): Schedule get/list/delete, Backup get/list/delete, BackupStorageLocation get/list (unchanged by the GC-stuck case) |
 | `03-clusterrolebinding.yaml` | Binds the ClusterRole to the ServiceAccount |
 | `03-rolebinding.yaml` | Binds the namespaced Role to the ServiceAccount (in `openshift-adp`) |
 | `10-cronjob.yaml` | The cleanup CronJob (active by default, daily schedule, uses jq) |
@@ -138,11 +152,11 @@ oc create job --from=cronjob/oadp-orphaned-schedule-cleanup manual-cleanup-$(dat
 
 ## Safety
 
-- **Scoped**: only evaluates Velero `Schedule` and `FailedValidation` `Backup` resources in `openshift-adp`.
+- **Scoped**: only evaluates Velero `Schedule` resources, and `FailedValidation` or GC-stuck (expired, `gc-failure=BSLNotFound`) `Backup` resources, in `openshift-adp`.
 - **Least-privilege RBAC**: Velero `Schedule`/`Backup`/`BackupStorageLocation` permissions are granted via a namespaced `Role`/`RoleBinding` scoped to `openshift-adp` only. The `ClusterRole`/`ClusterRoleBinding` grants nothing more than read-only `get`/`list` on `HostedCluster` (cluster-scoped, since HostedClusters live outside `openshift-adp`).
 - **Exact-name deletes**: Backups are always deleted by explicit name, never by a phase-unaware label selector.
 - **Static schedules are ignored**: names matching `*-full-backup` are quietly skipped up front and never flagged for manual review.
-- **Conservative cluster-ID parsing**: remaining schedules with a name that doesn't confidently match the expected `<cluster-id>-hourly` convention (26-32 character lowercase alphanumeric cluster ID) are skipped and reported rather than guessed at.
+- **Conservative cluster-ID parsing**: remaining schedules with a name that doesn't match the expected `<cluster-id>-<suffix>` convention (26-32 character lowercase alphanumeric cluster ID) are skipped and reported rather than guessed at.
 - **Two independent existence checks required**: both the HostedCluster and the BackupStorageLocation must be confirmed absent before anything is deleted.
 - **Fail-closed inventory checks**: if the initial `oc get schedules`/`oc get backups` listing fails, the job aborts immediately instead of silently treating the failure as an empty inventory (which could otherwise misidentify owned Schedules or their Backups as orphaned).
 - **Fail-closed BSL check**: a BSL is only treated as absent on a confirmed `NotFound`; any other lookup error causes the candidate to be skipped and flagged rather than assumed absent.
@@ -160,3 +174,6 @@ oc create job --from=cronjob/oadp-orphaned-schedule-cleanup manual-cleanup-$(dat
 ## Related
 
 - SOP: [OADPBackupCRAccumulation](https://github.com/openshift/ops-sop/blob/master/hypershift/alerts/oadp/OADPBackupCRAccumulation.md)
+- JIRA: [ROSAENG-77773](https://redhat.atlassian.net/browse/ROSAENG-77773) (regex fix, GC-stuck Backups)
+- Velero GC behaviour: [`gc_controller.go`](https://github.com/vmware-tanzu/velero/blob/v1.18.1/pkg/controller/gc_controller.go) (labels `velero.io/gc-failure=BSLNotFound` when the BSL does not exist)
+- Related CronJob: [`hypershift-oadp-vsc-cleanup`](../hypershift-oadp-vsc-cleanup/README.md) (orphaned VolumeSnapshots/VolumeSnapshotContents)

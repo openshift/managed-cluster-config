@@ -45,6 +45,28 @@ spec:
               requests:
                 memory: "100Mi"
                 cpu: "100m"
+            env:
+            # When "true" the Job only reports: Part C logs every action it
+            # would take, and Parts A and B are not executed (their counts
+            # are still printed). See README "Dry run".
+            - name: DRY_RUN
+              value: "false"
+            # Part C: a Velero-created VolumeSnapshot/VolumeSnapshotContent
+            # must be at least this old before it is considered orphaned.
+            # This protects backups that are still running: it must be larger
+            # than the longest time a Velero backup can take to finish (the
+            # largest itemOperationTimeout used by MC Schedules is 4h).
+            - name: ORPHAN_MIN_AGE_HOURS
+              value: "24"
+            # Part C: a Velero-created VolumeSnapshotContent that cannot be
+            # linked to any Backup (it has no velero.io/backup-name label and
+            # its VolumeSnapshot no longer exists) is only deleted once it is
+            # older than this. It must be larger than the longest Backup TTL
+            # used by MC Schedules (currently 2160h = 90 days), so a snapshot
+            # that an unexpired Backup could still restore from is never
+            # deleted.
+            - name: UNLINKED_MIN_AGE_DAYS
+              value: "120"
             command:
             - bash
             - -c
@@ -53,14 +75,19 @@ spec:
 
               NAMESPACE="openshift-adp"
               PREFIX="hourly-full-backup"
+              DRY_RUN="${DRY_RUN:-false}"
+              ORPHAN_MIN_AGE_HOURS="${ORPHAN_MIN_AGE_HOURS:-24}"
+              UNLINKED_MIN_AGE_DAYS="${UNLINKED_MIN_AGE_DAYS:-120}"
 
               echo "=============================================="
               echo "  OADP VSC Cleanup Job"
               echo "  Part A: Retain VSC cleanup (legacy)"
               echo "  Part B: Hourly-full-backup cleanup (DBR/Backup/VSC/VS)"
+              echo "  Part C: Orphaned Velero CSI snapshots (VS/VSC)"
               echo "=============================================="
               echo ""
               echo "Start time: $(date -u '+%Y-%m-%d %H:%M:%S UTC')"
+              echo "DRY_RUN=$DRY_RUN ORPHAN_MIN_AGE_HOURS=$ORPHAN_MIN_AGE_HOURS UNLINKED_MIN_AGE_DAYS=$UNLINKED_MIN_AGE_DAYS"
               echo ""
 
               # ============================================
@@ -104,16 +131,27 @@ spec:
               echo "  Hourly VSCs (Delete): $HOURLY_VSC"
               echo ""
 
-              if [ "$RETAIN_VSC" = "0" ] && [ "$HOURLY_VSC" = "0" ] && [ "$HOURLY_DBR" = "0" ] && [ "$HOURLY_BACKUP" = "0" ] && [ "$HOURLY_VS" = "0" ]; then
-                  echo "No Retain VSCs or hourly resources to clean. Exiting."
-                  echo "End time: $(date -u '+%Y-%m-%d %H:%M:%S UTC')"
-                  exit 0
+              # Part C always runs (it gathers its own data), so do not exit
+              # early here; only decide whether Parts A and B have work.
+              RUN_PART_A=true
+              RUN_PART_B=true
+              if [ "$RETAIN_VSC" = "0" ]; then
+                  RUN_PART_A=false
+              fi
+              if [ "$HOURLY_VSC" = "0" ] && [ "$HOURLY_DBR" = "0" ] && [ "$HOURLY_BACKUP" = "0" ] && [ "$HOURLY_VS" = "0" ]; then
+                  RUN_PART_B=false
+              fi
+              if [ "$DRY_RUN" = "true" ]; then
+                  echo "DRY_RUN=true: Parts A and B are skipped (counts above are informational)."
+                  echo ""
+                  RUN_PART_A=false
+                  RUN_PART_B=false
               fi
 
               TOTAL_CLEANED=0
               TOTAL_FAILED=0
 
-              if [ "$RETAIN_VSC" != "0" ]; then
+              if [ "$RUN_PART_A" = "true" ]; then
 
               # ============================================
               # PART A: Retain VSC cleanup (legacy)
@@ -331,7 +369,7 @@ spec:
 
               else
                   echo ""
-                  echo "No Retain VSCs found. Skipping Part A."
+                  echo "Skipping Part A (no Retain VSCs, or DRY_RUN)."
                   echo ""
               fi
 
@@ -353,6 +391,8 @@ spec:
               FAILED_FINAL_H=0
               CLEANED_VS_SAFE_H=0
               FAILED_VS_SAFE_H=0
+
+              if [ "$RUN_PART_B" = "true" ]; then
 
               echo ""
               echo "=============================================="
@@ -627,6 +667,242 @@ spec:
 
               rm -f "$HOURLY_VSC_NO_VS" "$HOURLY_VSC_WITH_VS"
 
+              else
+                  echo ""
+                  echo "Skipping Part B (no hourly-full-backup resources, or DRY_RUN)."
+                  echo ""
+              fi
+
+              # ============================================
+              # PART C: Orphaned Velero CSI snapshots
+              #
+              # Background: for every PVC in a backup (on MCs: the etcd PVCs of
+              # each hosted control plane) Velero creates a VolumeSnapshot (VS,
+              # named "velero-<pvc>-<random>", labelled velero.io/backup-name)
+              # and the CSI snapshot controller creates its VolumeSnapshotContent
+              # (VSC) plus the EBS snapshot. Velero removes the VS/VSC from the
+              # cluster only in the backup's Finalizing phase (it sets the VSC to
+              # Retain and deletes VSC and VS; the EBS snapshot is kept and tracked
+              # in the backup tarball). If that step does not happen (Velero pod
+              # restart, failed/timed-out item operation, Backup CR deleted
+              # directly, ...) the VS/VSC stay in the cluster forever:
+              #   - Velero GC/DeleteBackupRequest only removes leftover VS when the
+              #     backup tarball cannot be downloaded;
+              #   - Part A only handles labelled Retain VSCs and Part B only the
+              #     legacy hourly-full-backup schedule.
+              # See README "Part C" for details and observed examples.
+              #
+              # What Part C removes:
+              #   C1 VS labelled velero.io/backup-name whose Backup no longer exists
+              #      -> set its VSC to Delete, delete the VS (the snapshot controller
+              #         then deletes the VSC and the EBS snapshot)
+              #   C2 VS whose Backup still exists and is Completed/PartiallyFailed
+              #      -> same as Velero would have done: set VSC to Retain, delete VSC,
+              #         delete VS. The EBS snapshot is kept (the Backup may still be
+              #         restored) and Velero deletes it when the Backup expires.
+              #   C3 labelled VSC with Delete policy whose VS no longer exists:
+              #      same rules as C1 (Backup gone) / C2 (Backup completed)
+              #   C4 VSC without velero.io/backup-name whose VS no longer exists and
+              #      whose VS name starts with "velero-", older than
+              #      UNLINKED_MIN_AGE_DAYS -> set to Delete, delete the VSC
+              #
+              # Never touched:
+              #   - anything younger than ORPHAN_MIN_AGE_HOURS
+              #   - VS/VSC of Backups still running (New/Queued/InProgress/
+              #     WaitingForPluginOperations*/Finalizing*)
+              #   - VS/VSC of Backups in Failed/FailedValidation/Deleting: these
+              #     usually have no tarball, and in that case Velero's
+              #     DeleteBackupRequest removes their VS when the Backup expires.
+              #     They are reported as SKIP so they can be reviewed.
+              #   - VS/VSC created by restores (label velero.io/restore-name)
+              #   - VS/VSC not created by Velero, or already being deleted
+              #   - labelled Retain VSCs (Part A)
+              #   - VS whose backup label is 63 chars long without a
+              #     velero.io/backup-uid label (Velero truncates long label values,
+              #     so the Backup cannot be matched reliably): reported as SKIP
+              # Finalizers are never removed here, so the CSI driver always handles
+              # the EBS snapshot. Fail-closed: if Backups, VS or VSC cannot be
+              # listed, Part C does nothing.
+              # ============================================
+              CLEANED_C=0
+              FAILED_C=0
+              SKIPPED_C=0
+              PLANNED_C=0
+              PART_C_RAN=false
+
+              echo ""
+              echo "=============================================="
+              echo "  PART C: Orphaned Velero CSI snapshots"
+              echo "=============================================="
+              echo ""
+
+              C_DIR=$(mktemp -d)
+              if oc get backups -n "$NAMESPACE" --request-timeout=60s -o json > "$C_DIR/backups.json" 2>/dev/null \
+                  && oc get volumesnapshots -A --request-timeout=60s -o json > "$C_DIR/vs.json" 2>/dev/null \
+                  && oc get volumesnapshotcontents --request-timeout=60s -o json > "$C_DIR/vsc.json" 2>/dev/null; then
+                  PART_C_RAN=true
+              else
+                  echo "  ERROR: failed to list Backups/VolumeSnapshots/VolumeSnapshotContents; skipping Part C (fail-closed)."
+                  FAILED_C=$((FAILED_C + 1))
+              fi
+
+              if [ "$PART_C_RAN" = "true" ]; then
+                  echo "C0: Classifying Velero VolumeSnapshots / VolumeSnapshotContents..."
+                  # Output TSV: action kind namespace name vsc reason
+                  #   action: DELETE_WITH_SNAPSHOT | DELETE_KEEP_SNAPSHOT | SKIP
+                  C_PLAN=$(jq -r -n \
+                      --slurpfile b "$C_DIR/backups.json" \
+                      --slurpfile vs "$C_DIR/vs.json" \
+                      --slurpfile vsc "$C_DIR/vsc.json" \
+                      --argjson minAge "$((ORPHAN_MIN_AGE_HOURS * 3600))" \
+                      --argjson unlinkedAge "$((UNLINKED_MIN_AGE_DAYS * 86400))" '
+                    def age: (now - (.metadata.creationTimestamp | fromdateiso8601));
+                    def lbl($k): ((.metadata.labels // {})[$k]);
+                    def has_tarball: (. == "Completed" or . == "PartiallyFailed");
+                    def inflight: (. == "" or . == "New" or . == "Queued" or . == "ReadyToStart"
+                                   or . == "InProgress" or startswith("WaitingForPluginOperations")
+                                   or startswith("Finalizing"));
+                    def classify($bk; $bn; $bu):
+                      if $bk == null then
+                        (if ($bu == "" and ($bn | length) >= 63)
+                         then ["SKIP", "backup label may be truncated; cannot match Backup"]
+                         else ["DELETE_WITH_SNAPSHOT", "backup not found"] end)
+                      elif ($bk.phase | has_tarball) then ["DELETE_KEEP_SNAPSHOT", "backup \($bk.phase), not finalized"]
+                      elif ($bk.phase | inflight) then empty
+                      else ["SKIP", "backup \($bk.phase), left to DeleteBackupRequest"] end;
+                    ($b[0].items | map({key: .metadata.name, value: {phase: (.status.phase // "")}}) | from_entries) as $byName
+                    | ($b[0].items | map({key: .metadata.uid, value: {phase: (.status.phase // "")}}) | from_entries) as $byUid
+                    | ($vs[0].items | map({key: "\(.metadata.namespace)/\(.metadata.name)", value: true}) | from_entries) as $vsExists
+                    | (
+                        # C1/C2: VolumeSnapshots created by Velero backups
+                        ( $vs[0].items[]
+                          | select(lbl("velero.io/backup-name") != null)
+                          | select(lbl("velero.io/restore-name") == null)
+                          | select(.metadata.deletionTimestamp == null)
+                          | select(age >= $minAge)
+                          | . as $s
+                          | ($s | lbl("velero.io/backup-name")) as $bn
+                          | (($s | lbl("velero.io/backup-uid")) // "") as $bu
+                          | (if $bu != "" then $byUid[$bu] else $byName[$bn] end) as $bk
+                          | classify($bk; $bn; $bu) as $d
+                          | [$d[0], "VS", $s.metadata.namespace, $s.metadata.name,
+                             ($s.status.boundVolumeSnapshotContentName // "-"), $d[1]] ),
+                        # C3/C4: VolumeSnapshotContents whose VolumeSnapshot is gone
+                        ( $vsc[0].items[]
+                          | select(.metadata.deletionTimestamp == null)
+                          | select(lbl("velero.io/restore-name") == null)
+                          | (.spec.volumeSnapshotRef.namespace // "") as $rns
+                          | (.spec.volumeSnapshotRef.name // "") as $rn
+                          | select($vsExists["\($rns)/\($rn)"] != true)
+                          | . as $c
+                          | ($c | lbl("velero.io/backup-name")) as $bn
+                          | if $bn == null then
+                              # C4: unlabelled; only VSCs created for a Velero VS
+                              select($rn | startswith("velero-"))
+                              | if ($c | age) >= $unlinkedAge
+                                then ["DELETE_WITH_SNAPSHOT", "VSC", "-", $c.metadata.name, $c.metadata.name,
+                                      "unlabelled Velero VSC, VS gone, older than \($unlinkedAge / 86400 | floor)d"]
+                                else ["SKIP", "VSC", "-", $c.metadata.name, $c.metadata.name,
+                                      "unlabelled Velero VSC, VS gone, younger than \($unlinkedAge / 86400 | floor)d"] end
+                            else
+                              # C3: labelled; Retain ones are handled by Part A
+                              select($c.spec.deletionPolicy == "Delete")
+                              | select(($c | age) >= $minAge)
+                              | ((($c | lbl("velero.io/backup-uid")) // "")) as $bu
+                              | (if $bu != "" then $byUid[$bu] else $byName[$bn] end) as $bk
+                              | classify($bk; $bn; $bu) as $d
+                              | [$d[0], "VSC", "-", $c.metadata.name, $c.metadata.name, $d[1]]
+                            end )
+                      )
+                    | @tsv') || {
+                      echo "  ERROR: failed to classify resources; skipping Part C actions."
+                      C_PLAN=""
+                      FAILED_C=$((FAILED_C + 1))
+                  }
+                  C_PLAN=${C_PLAN:-}
+                  C_COUNT=$(echo "$C_PLAN" | grep -c . 2>/dev/null || true); C_COUNT=${C_COUNT:-0}
+                  echo "  Candidates: $C_COUNT"
+                  if [ "$C_COUNT" != "0" ]; then
+                      echo "$C_PLAN" | cut -f1,2 | sort | uniq -c | sed 's/^/    /'
+                  fi
+                  echo ""
+
+                  # Patch helper (VSC deletion policy)
+                  set_policy() {
+                      oc patch volumesnapshotcontent "$1" --request-timeout=30s \
+                          --type merge -p "{\"spec\":{\"deletionPolicy\":\"$2\"}}" >/dev/null 2>&1
+                  }
+
+                  echo "C1-C4: Processing candidates..."
+                  IDX=0
+                  while IFS=$'\t' read -r action kind ns name vsc reason; do
+                      [ -z "$action" ] && continue
+                      IDX=$((IDX + 1))
+                      if [ "$kind" = "VS" ]; then target="VS $ns/$name (VSC $vsc)"; else target="VSC $name"; fi
+
+                      if [ "$action" = "SKIP" ]; then
+                          echo "  [$IDX/$C_COUNT] SKIP $target: $reason"
+                          SKIPPED_C=$((SKIPPED_C + 1))
+                          continue
+                      fi
+                      if [ "$DRY_RUN" = "true" ]; then
+                          echo "  [$IDX/$C_COUNT] DRY-RUN $action $target: $reason"
+                          PLANNED_C=$((PLANNED_C + 1))
+                          continue
+                      fi
+
+                      OK=false
+                      case "$action/$kind" in
+                          DELETE_WITH_SNAPSHOT/VS)
+                              # Cascade: VS -> VSC (Delete) -> cloud snapshot
+                              if [ "$vsc" = "-" ] || set_policy "$vsc" Delete; then
+                                  oc delete volumesnapshot "$name" -n "$ns" --request-timeout=30s --wait=false >/dev/null 2>&1 && OK=true
+                              fi
+                              ;;
+                          DELETE_KEEP_SNAPSHOT/VS)
+                              # Same order as Velero (DeleteReadyVolumeSnapshot): keep cloud snapshot
+                              if [ "$vsc" = "-" ]; then
+                                  oc delete volumesnapshot "$name" -n "$ns" --request-timeout=30s --wait=false >/dev/null 2>&1 && OK=true
+                              elif set_policy "$vsc" Retain; then
+                                  if oc delete volumesnapshotcontent "$vsc" --request-timeout=30s --wait=false >/dev/null 2>&1; then
+                                      oc delete volumesnapshot "$name" -n "$ns" --request-timeout=30s --wait=false >/dev/null 2>&1 && OK=true
+                                  else
+                                      # Do not leave a Retain VSC behind (Part A would delete its cloud snapshot)
+                                      set_policy "$vsc" Delete || true
+                                  fi
+                              fi
+                              ;;
+                          DELETE_WITH_SNAPSHOT/VSC)
+                              if set_policy "$name" Delete; then
+                                  oc delete volumesnapshotcontent "$name" --request-timeout=30s --wait=false >/dev/null 2>&1 && OK=true
+                              fi
+                              ;;
+                          DELETE_KEEP_SNAPSHOT/VSC)
+                              if set_policy "$name" Retain; then
+                                  if oc delete volumesnapshotcontent "$name" --request-timeout=30s --wait=false >/dev/null 2>&1; then
+                                      OK=true
+                                  else
+                                      set_policy "$name" Delete || true
+                                  fi
+                              fi
+                              ;;
+                      esac
+
+                      if [ "$OK" = "true" ]; then
+                          echo "  [$IDX/$C_COUNT] OK   $action $target: $reason"
+                          CLEANED_C=$((CLEANED_C + 1))
+                      else
+                          echo "  [$IDX/$C_COUNT] FAIL $action $target: $reason"
+                          FAILED_C=$((FAILED_C + 1))
+                      fi
+                      sleep 0.2
+                  done <<< "$C_PLAN"
+                  echo ""
+                  echo "  Part C: $CLEANED_C OK, $FAILED_C FAILED, $SKIPPED_C SKIPPED, $PLANNED_C PLANNED (dry-run)"
+                  echo "  Note: deletions are asynchronous; finalizers are left to the snapshot controller."
+              fi
+              rm -rf "$C_DIR"
+
               # ============================================
               # COMBINED SUMMARY
               # ============================================
@@ -654,9 +930,15 @@ spec:
               echo "  Total cleaned (Hourly):  $TOTAL_CLEANED_H"
               echo "  Failures (Hourly):       $TOTAL_FAILED_H"
               echo ""
+              echo "  --- Part C: Orphaned Velero CSI snapshots ---"
+              echo "  Cleaned:                 $CLEANED_C"
+              echo "  Failures:                $FAILED_C"
+              echo "  Skipped (manual review): $SKIPPED_C"
+              echo "  Planned (dry-run):       $PLANNED_C"
+              echo ""
               echo "  --- Grand Total ---"
-              echo "  Total cleaned:           $((TOTAL_CLEANED + TOTAL_CLEANED_H))"
-              echo "  Total failures:          $((TOTAL_FAILED + TOTAL_FAILED_H))"
+              echo "  Total cleaned:           $((TOTAL_CLEANED + TOTAL_CLEANED_H + CLEANED_C))"
+              echo "  Total failures:          $((TOTAL_FAILED + TOTAL_FAILED_H + FAILED_C))"
               echo ""
               echo "End time: $(date -u '+%Y-%m-%d %H:%M:%S UTC')"
 
